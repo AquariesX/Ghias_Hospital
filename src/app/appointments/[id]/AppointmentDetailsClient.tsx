@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ageYearsFromDateOfBirth } from "@/lib/id";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -104,18 +105,9 @@ export default function AppointmentDetailsClient({
   const [showCancelModal, setShowCancelModal] = useState<boolean>(false);
   const [cancelReason, setCancelReason] = useState<string>("");
   const [showPrintSlip, setShowPrintSlip] = useState<boolean>(false);
+  const [ageReferenceMs] = useState(() => Date.now());
 
-  const patientAge = (() => {
-    try {
-      const b = new Date(appointment.patient.dateOfBirth);
-      if (!isNaN(b.getTime())) {
-        return Math.floor((Date.now() - b.getTime()) / (1000 * 60 * 60 * 24 * 365.25));
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  })();
+  const patientAge = ageYearsFromDateOfBirth(appointment.patient.dateOfBirth, ageReferenceMs);
 
   const slipData: AppointmentSlipData = {
     appointmentNumber: appointment.appointmentNumber,
@@ -183,10 +175,6 @@ export default function AppointmentDetailsClient({
     } finally {
       setIsUpdating(false);
     }
-  };
-
-  const handlePrint = () => {
-    window.print();
   };
 
   const getStatusBadge = (status: string) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useId } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   Flame,
@@ -18,9 +18,7 @@ import {
   Stethoscope,
   Pill,
   Calendar,
-  Phone,
   User,
-  MapPin,
   FileText,
   Activity,
   ArrowRight,
@@ -29,6 +27,7 @@ import {
 import EmergencyDischargeDocument, {
   DischargeMedicationItem,
 } from "@/components/emergency/EmergencyDischargeDocument";
+import { createClientRowId } from "@/lib/id";
 
 export interface MedicationItem {
   id?: string;
@@ -102,6 +101,7 @@ export interface EmergencyTriageRecord {
       diastolicBP: number | null;
       pulse: number | null;
       temperature: number | null;
+      weight?: number | null;
       oxygenSaturation: number | null;
       recordedAt: string;
     }>;
@@ -193,7 +193,7 @@ function getDischargePrintData(rec: EmergencyTriageRecord) {
       diastolicBP: rec.diastolicBP,
       pulse: rec.pulse,
       temperature: rec.temperature,
-      weight: (rec.patient.vitalSigns?.[0] as any)?.weight || null,
+      weight: rec.patient.vitalSigns?.[0]?.weight ?? null,
       oxygenSaturation: rec.oxygenSaturation,
       respiratoryRate: rec.respiratoryRate,
       chiefComplaint: rec.chiefComplaint,
@@ -212,9 +212,24 @@ function getDischargePrintData(rec: EmergencyTriageRecord) {
   };
 }
 
+interface EmergencyPatientSearchMatch {
+  id: string;
+  patientNumber?: string;
+  mrNumber?: string | null;
+  firstName: string;
+  lastName: string;
+  gender?: string;
+  phone?: string;
+  cnic?: string | null;
+  address?: string | null;
+  relationType?: string | null;
+  relatedPersonName?: string | null;
+  maritalStatus?: string | null;
+  dateOfBirth?: string | null;
+}
+
 export default function EmergencyTriageClient({
   initialNewModalOpen = false,
-  userRole = "STAFF",
 }: {
   initialNewModalOpen?: boolean;
   userRole?: string;
@@ -232,8 +247,6 @@ export default function EmergencyTriageClient({
   const [modalError, setModalError] = useState<string | null>(null);
 
   // Detail / Print Slip Modal state
-  const [selectedRecord, setSelectedRecord] = useState<EmergencyTriageRecord | null>(null);
-
   // Discharge Patient Modal state
   const [dischargeModalOpen, setDischargeModalOpen] = useState(false);
   const [recordToDischarge, setRecordToDischarge] = useState<EmergencyTriageRecord | null>(null);
@@ -256,7 +269,7 @@ export default function EmergencyTriageClient({
     setDischargeMedList((prev) => [
       ...prev,
       {
-        id: `dmed-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        id: createClientRowId("dmed"),
         medicineName: prefill?.medicineName || "",
         dosage: prefill?.dosage || "1 Tab",
         route: prefill?.route || "Oral",
@@ -274,7 +287,7 @@ export default function EmergencyTriageClient({
       return filtered.length === 0
         ? [
             {
-              id: `dmed-${Date.now()}`,
+              id: createClientRowId("dmed"),
               medicineName: "",
               dosage: "1 Tab",
               route: "Oral",
@@ -299,7 +312,7 @@ export default function EmergencyTriageClient({
   const copyFromEmergencyMAR = () => {
     if (!recordToDischarge?.medicationSheet || recordToDischarge.medicationSheet.length === 0) return;
     const imported: DischargeMedicationItem[] = recordToDischarge.medicationSheet.map((m, idx) => ({
-      id: `dmed-imp-${Date.now()}-${idx}`,
+      id: createClientRowId("dmed-imp", `-${idx}`),
       medicineName: m.medicineName,
       dosage: m.dosage || "1 Tab",
       route: m.route || "Oral",
@@ -342,7 +355,7 @@ export default function EmergencyTriageClient({
     if (initialMeds.length === 0) {
       initialMeds = [
         {
-          id: `dmed-${Date.now()}-1`,
+          id: createClientRowId("dmed", "-1"),
           medicineName: "Tab Panadol 500mg",
           dosage: "500 mg",
           route: "Oral",
@@ -439,8 +452,8 @@ export default function EmergencyTriageClient({
         setRecordToPrintDischarge(dischargedCopy);
         setDischargePrintModalOpen(true);
       }
-    } catch (err: any) {
-      setDischargeError(err.message || "Failed to discharge emergency patient");
+    } catch (err: unknown) {
+      setDischargeError((err instanceof Error ? err.message : undefined) || "Failed to discharge emergency patient");
     } finally {
       setDischarging(false);
     }
@@ -449,8 +462,8 @@ export default function EmergencyTriageClient({
   // Patient Mode: "existing" or "new"
   const [patientMode, setPatientMode] = useState<"new" | "existing">("new");
   const [patientSearch, setPatientSearch] = useState("");
-  const [patientResults, setPatientResults] = useState<any[]>([]);
-  const [selectedPatient, setSelectedPatient] = useState<any | null>(null);
+  const [patientResults, setPatientResults] = useState<EmergencyPatientSearchMatch[]>([]);
+  const [selectedPatient, setSelectedPatient] = useState<EmergencyPatientSearchMatch | null>(null);
   const [searchingPatients, setSearchingPatients] = useState(false);
 
   // Form Fields - Primary Data
@@ -512,7 +525,7 @@ export default function EmergencyTriageClient({
     setMedications([
       ...medications,
       {
-        id: `med-${Date.now()}`,
+        id: createClientRowId("med"),
         medicineName: "",
         dosage: "",
         route: "IV",
@@ -528,7 +541,7 @@ export default function EmergencyTriageClient({
     if (medications.length <= 1) {
       setMedications([
         {
-          id: `med-${Date.now()}`,
+          id: createClientRowId("med"),
           medicineName: "",
           dosage: "",
           route: "IV",
@@ -569,8 +582,8 @@ export default function EmergencyTriageClient({
         throw new Error(data.error || "Failed to load emergency queue");
       }
       setTriages(data.data || []);
-    } catch (err: any) {
-      setError(err.message || "Failed to load emergency records");
+    } catch (err: unknown) {
+      setError((err instanceof Error ? err.message : undefined) || "Failed to load emergency records");
     } finally {
       setLoading(false);
     }
@@ -601,14 +614,18 @@ export default function EmergencyTriageClient({
     }
   };
 
-  const handleSelectExistingPatient = (p: any) => {
+  const handleSelectExistingPatient = (p: EmergencyPatientSearchMatch) => {
     setSelectedPatient(p);
     setPatientResults([]);
     setPatientSearch("");
     setFirstName(p.firstName || "");
     setLastName(p.lastName || "");
     setMrNumber(p.mrNumber || p.patientNumber || "");
-    setGender(p.gender || "MALE");
+    if (p.gender === "MALE" || p.gender === "FEMALE" || p.gender === "OTHER") {
+      setGender(p.gender);
+    } else {
+      setGender("MALE");
+    }
     setPhone(p.phone || "");
     setCnic(p.cnic || "");
     setAddress(p.address || "");
@@ -749,8 +766,8 @@ export default function EmergencyTriageClient({
       setSearchQuery("");
       // Fetch with ALL and empty search override to guarantee immediate display
       fetchQueue("ALL", "");
-    } catch (err: any) {
-      setModalError(err.message || "Failed to record emergency triage");
+    } catch (err: unknown) {
+      setModalError((err instanceof Error ? err.message : undefined) || "Failed to record emergency triage");
     } finally {
       setSubmitting(false);
     }
@@ -1403,7 +1420,10 @@ export default function EmergencyTriageClient({
                       />
                       <select
                         value={gender}
-                        onChange={(e) => setGender(e.target.value as any)}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === "MALE" || v === "FEMALE" || v === "OTHER") setGender(v);
+                        }}
                         className="flex-1 p-2 border border-slate-300 rounded-lg text-sm bg-white font-semibold"
                       >
                         <option value="MALE">Male</option>
@@ -2426,7 +2446,12 @@ export default function EmergencyTriageClient({
                 </a>
                 <button
                   type="button"
-                  onClick={() => { window.location.href = `/emergency/discharge/${recordToPrintDischarge.id}/print?autoprint=true`; }}
+                  onClick={() => {
+                    window.location.href = new URL(
+                      `/emergency/discharge/${recordToPrintDischarge.id}/print?autoprint=true`,
+                      window.location.origin
+                    ).toString();
+                  }}
                   className="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2 rounded-lg shadow-md transition"
                 >
                   <Printer className="w-4 h-4" />

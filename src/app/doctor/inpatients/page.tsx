@@ -7,13 +7,10 @@ import StatusBadge from "@/components/ui/StatusBadge";
 import EmptyState from "@/components/ui/EmptyState";
 import {
   Bed,
-  Stethoscope,
-  Clock,
   ArrowRight,
   Search,
   CheckCircle2,
   FileText,
-  Activity,
   AlertTriangle,
 } from "lucide-react";
 import { AdmissionStatus } from "@prisma/client";
@@ -40,15 +37,7 @@ export default async function DoctorInpatientsPage({
   const sp = await searchParams;
   const statusFilter = sp.status || "ACTIVE_ONLY";
   const search = sp.search?.trim() || "";
-
-  // Find linked doctor if doctor role
-  let doctorId: string | null = null;
-  if (user.role === "DOCTOR") {
-    const doc = await prisma.doctor.findFirst({
-      where: { OR: [{ userId: user.id }, { email: user.email }] },
-    });
-    if (doc) doctorId = doc.id;
-  }
+  const referenceTimeMs = new Date().getTime();
 
   const where: Record<string, unknown> = {};
 
@@ -292,7 +281,7 @@ export default async function DoctorInpatientsPage({
                     const admDate = new Date(adm.admissionDate);
                     const daysAdmitted = Math.max(
                       0,
-                      Math.floor((Date.now() - admDate.getTime()) / (1000 * 60 * 60 * 24))
+                      Math.floor((referenceTimeMs - admDate.getTime()) / (1000 * 60 * 60 * 24))
                     );
 
                     const isDischarged = adm.status === "DISCHARGED";

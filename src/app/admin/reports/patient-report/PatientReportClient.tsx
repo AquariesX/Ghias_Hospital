@@ -1,26 +1,20 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useTransition, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Users,
   Search,
   Filter,
   Printer,
-  Download,
   RotateCcw,
   RefreshCw,
-  Building2,
-  Stethoscope,
   ArrowLeft,
   FileSpreadsheet,
-  CheckCircle2,
   Bed,
-  Calendar,
   ChevronLeft,
   ChevronRight,
   UserCheck,
-  UserX,
   Phone,
   MapPin,
 } from "lucide-react";
@@ -73,6 +67,7 @@ interface PatientReportData {
 }
 
 export default function PatientReportClient() {
+  const [, startTransition] = useTransition();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<PatientReportData | null>(null);
 
@@ -91,21 +86,39 @@ export default function PatientReportClient() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
+  const patientReportFiltersRef = useRef({
+    dateFrom,
+    dateTo,
+    departmentId,
+    doctorId,
+    status,
+    gender,
+    search,
+  });
+  useEffect(() => {
+    patientReportFiltersRef.current = { dateFrom, dateTo, departmentId, doctorId, status, gender, search };
+  });
+
   // Fetch doctors and departments
   useEffect(() => {
     async function loadMeta() {
       try {
         const [deptRes, docRes] = await Promise.all([
-          fetch("/api/departments"),
+          fetch("/api/appointments/departments"),
           fetch("/api/doctors"),
         ]);
         if (deptRes.ok) {
           const d = await deptRes.json();
-          setDepartments(d.data || d || []);
+          const list = Array.isArray(d.departments)
+            ? d.departments
+            : Array.isArray(d.data)
+              ? d.data
+              : [];
+          setDepartments(list);
         }
         if (docRes.ok) {
           const docData = await docRes.json();
-          setDoctors(docData.doctors || docData.data || docData || []);
+          setDoctors(docData.doctors || docData.data || []);
         }
       } catch (err) {
         console.error("Failed to load metadata", err);
@@ -115,17 +128,20 @@ export default function PatientReportClient() {
   }, []);
 
   // Fetch Report Data
-  const fetchReport = async () => {
+  const fetchReport = useCallback(async () => {
+    const { dateFrom: from, dateTo: to, departmentId: deptId, doctorId: docId, status: st, gender: g, search: q } =
+      patientReportFiltersRef.current;
+
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (dateFrom) params.append("dateFrom", dateFrom);
-      if (dateTo) params.append("dateTo", dateTo);
-      if (departmentId) params.append("departmentId", departmentId);
-      if (doctorId) params.append("doctorId", doctorId);
-      if (status) params.append("status", status);
-      if (gender) params.append("gender", gender);
-      if (search) params.append("search", search);
+      if (from) params.append("dateFrom", from);
+      if (to) params.append("dateTo", to);
+      if (deptId) params.append("departmentId", deptId);
+      if (docId) params.append("doctorId", docId);
+      if (st) params.append("status", st);
+      if (g) params.append("gender", g);
+      if (q) params.append("search", q);
       params.append("page", page.toString());
       params.append("pageSize", pageSize.toString());
 
@@ -138,11 +154,13 @@ export default function PatientReportClient() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, pageSize]);
 
   useEffect(() => {
-    fetchReport();
-  }, [page, pageSize]);
+    startTransition(() => {
+      void fetchReport();
+    });
+  }, [fetchReport, startTransition]);
 
   const handleApplyFilter = (e: React.FormEvent) => {
     e.preventDefault();
@@ -481,7 +499,7 @@ export default function PatientReportClient() {
           {dateTo && <span><strong>To:</strong> {dateTo}</span>}
           {gender && <span><strong>Gender:</strong> {gender}</span>}
           {status && <span><strong>Status:</strong> {status}</span>}
-          {search && <span><strong>Search Term:</strong> "{search}"</span>}
+          {search && <span><strong>Search Term:</strong> &quot;{search}&quot;</span>}
         </div>
       </div>
 

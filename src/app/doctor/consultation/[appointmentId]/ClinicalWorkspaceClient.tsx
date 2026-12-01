@@ -1,18 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useTransition, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Stethoscope,
   Activity,
   FileText,
   Pill,
-  Clock,
   History,
   Save,
   CheckCircle2,
-  AlertCircle,
   Plus,
   Trash2,
   ArrowLeft,
@@ -22,7 +19,7 @@ import {
   Lock,
   Printer,
 } from "lucide-react";
-import AppointmentPrintSlip, { AppointmentSlipData } from "@/components/appointments/AppointmentPrintSlip";
+import AppointmentPrintSlip from "@/components/appointments/AppointmentPrintSlip";
 
 interface VitalSignItem {
   id: string;
@@ -162,6 +159,7 @@ interface Props {
 }
 
 export default function ClinicalWorkspaceClient({ appointmentId, doctor }: Props) {
+  const [, startTransition] = useTransition();
   const router = useRouter();
 
   const [loading, setLoading] = useState<boolean>(true);
@@ -223,7 +221,7 @@ export default function ClinicalWorkspaceClient({ appointmentId, doctor }: Props
   const [vitalsMsg, setVitalsMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Load complete consultation workspace data
-  const loadWorkspace = async () => {
+  const loadWorkspace = useCallback(async () => {
     try {
       setLoading(true);
       const res = await fetch(`/api/doctor/consultations/${appointmentId}`);
@@ -252,7 +250,7 @@ export default function ClinicalWorkspaceClient({ appointmentId, doctor }: Props
           const rx = data.consultation.prescriptions[0];
           if (rx.items && rx.items.length > 0) {
             setPrescriptionItems(
-              rx.items.map((i: any) => ({
+              rx.items.map((i: PrescriptionItemRow) => ({
                 medicineName: i.medicineName,
                 dosage: i.dosage,
                 frequency: i.frequency,
@@ -269,11 +267,13 @@ export default function ClinicalWorkspaceClient({ appointmentId, doctor }: Props
     } finally {
       setLoading(false);
     }
-  };
+  }, [appointmentId]);
 
   useEffect(() => {
-    loadWorkspace();
-  }, [appointmentId]);
+    startTransition(() => {
+      void loadWorkspace();
+    });
+  }, [loadWorkspace, startTransition]);
 
   // Calculate age helper
   const calculateAge = (dob: string) => {
@@ -1678,19 +1678,7 @@ export default function ClinicalWorkspaceClient({ appointmentId, doctor }: Props
             patientName: `${patient.firstName} ${patient.lastName}`.trim(),
             patientPhone: patient.phone,
             patientGender: patient.gender,
-            patientAge: (() => {
-              try {
-                const b = new Date(patient.dateOfBirth);
-                if (!isNaN(b.getTime())) {
-                  return Math.floor(
-                    (Date.now() - b.getTime()) / (1000 * 60 * 60 * 24 * 365.25)
-                  );
-                }
-                return "—";
-              } catch {
-                return "—";
-              }
-            })(),
+            patientAge: calculateAge(patient.dateOfBirth),
             guardianName:
               patient.relatedPersonName || patient.emergencyContactName,
             relationType:

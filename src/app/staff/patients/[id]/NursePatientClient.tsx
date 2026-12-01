@@ -15,9 +15,6 @@ import {
   Stethoscope,
   Plus,
   RefreshCw,
-  Clock,
-  UserCheck,
-  Calendar,
   AlertCircle,
   FileSpreadsheet,
   Lock,
@@ -26,6 +23,7 @@ import {
 import RichNoteEditor from "@/components/ui/RichNoteEditor";
 import SafeHtmlContent from "@/components/ui/SafeHtmlContent";
 import VerbalOrdersPolicyView from "@/components/inpatient/VerbalOrdersPolicyView";
+import type { MedicationItem } from "@/app/emergency/EmergencyTriageClient";
 
 interface VitalSign {
   id: string;
@@ -68,7 +66,7 @@ interface EmergencyTriage {
   dischargeDateTime?: string | null;
   provisionalDiagnosis?: string | null;
   finalDiagnosis?: string | null;
-  medicationSheet?: any;
+  medicationSheet?: MedicationItem[] | null;
   painScore: number | null;
   generalCondition: string | null;
   observations: string | null;
@@ -427,8 +425,8 @@ export default function NursePatientClient({
 
       setHistorySuccess("Medication history updated successfully");
       setTimeout(() => setHistorySuccess(null), 4000);
-    } catch (err: any) {
-      setHistoryError(err.message || "Failed to save medication history");
+    } catch (err: unknown) {
+      setHistoryError((err instanceof Error ? err.message : undefined) || "Failed to save medication history");
     } finally {
       setSavingHistory(false);
     }
@@ -483,8 +481,8 @@ export default function NursePatientClient({
       setNewDosage("");
       setNewMedNotes("");
       setTimeout(() => setMedSuccess(null), 4000);
-    } catch (err: any) {
-      setMedError(err.message || "Failed to record medication");
+    } catch (err: unknown) {
+      setMedError((err instanceof Error ? err.message : undefined) || "Failed to record medication");
     } finally {
       setAdministeringMed(false);
     }
@@ -559,8 +557,8 @@ export default function NursePatientClient({
       setDoctorMedicalHistory("");
       setDoctorPhysicalExam("");
       setTimeout(() => setDoctorNoteSuccess(null), 4000);
-    } catch (err: any) {
-      setDoctorNoteError(err.message || "Failed to save doctor note");
+    } catch (err: unknown) {
+      setDoctorNoteError((err instanceof Error ? err.message : undefined) || "Failed to save doctor note");
     } finally {
       setSavingDoctorNote(false);
     }
@@ -1676,7 +1674,12 @@ export default function NursePatientClient({
                     </label>
                     <select
                       value={newStatus}
-                      onChange={(e) => setNewStatus(e.target.value as any)}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === "GIVEN" || v === "MISSED" || v === "REFUSED" || v === "HELD") {
+                          setNewStatus(v);
+                        }
+                      }}
                       className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 font-bold"
                     >
                       <option value="GIVEN">GIVEN (Administered)</option>
@@ -1875,7 +1878,7 @@ export default function NursePatientClient({
                         ER Triage Date: {new Date(tr.triagedAt).toLocaleString()} | Attendant: {tr.triagedByName}
                       </div>
                       <div className="space-y-1">
-                        {tr.medicationSheet.map((item: any, i: number) => (
+                        {tr.medicationSheet.map((item, i) => (
                           <div key={i} className="bg-rose-50/50 p-2 rounded-lg border border-rose-200 text-xs flex items-center justify-between">
                             <div>
                               <strong className="text-rose-950">{item.medicineName}</strong>
@@ -1935,7 +1938,7 @@ export default function NursePatientClient({
                 <div>
                   <h3 className="text-sm font-bold text-amber-950">Patient Discharged — Clinical File Finalized</h3>
                   <p className="text-xs text-amber-900/85 mt-1 leading-relaxed">
-                    This patient's clinical encounter has ended. Doctor notes, diagnosis modifications, and treatment orders cannot be recorded after discharge.
+                    This patient&apos;s clinical encounter has ended. Doctor notes, diagnosis modifications, and treatment orders cannot be recorded after discharge.
                   </p>
                 </div>
                 <div className="pt-2 border-t border-amber-200 flex items-center justify-between text-[11px] text-amber-900 font-semibold">

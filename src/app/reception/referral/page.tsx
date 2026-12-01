@@ -1,7 +1,7 @@
-import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import Link from "next/link";
 import { Search, FileText, Printer, Plus, Building2 } from "lucide-react";
@@ -29,7 +29,7 @@ export default async function ReceptionReferralIndexPage({ searchParams }: Searc
   const sp = await searchParams;
   const search = sp.search?.trim() || "";
 
-  const where: any = {};
+  const where: Prisma.PatientReferralWhereInput = {};
   if (search) {
     where.OR = [
       { referralNumber: { contains: search, mode: "insensitive" } },

@@ -15,7 +15,6 @@ import {
   X,
   Building2,
   Power,
-  Info,
 } from "lucide-react";
 
 export type BedStatus = "FREE" | "SCHEDULED" | "OCCUPIED";

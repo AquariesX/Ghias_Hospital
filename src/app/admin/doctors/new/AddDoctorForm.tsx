@@ -345,7 +345,7 @@ export default function AddDoctorForm() {
                 placeholder="e.g. 15 Years Clinical Experience. Consultant Physician DHQ Hospital M.B.Din. Ex-Registrar General Hospital Lahore."
               />
               <p className="text-[11px] text-slate-500 mt-1">
-                Enter the physician's full clinical experience text, past hospital appointments, and years in practice.
+                Enter the physician&apos;s full clinical experience text, past hospital appointments, and years in practice.
               </p>
               <FieldError name="experience" errors={errors} />
             </div>
@@ -360,7 +360,7 @@ export default function AddDoctorForm() {
                 Prescription Slip Print Template (A4 Header)
               </h2>
               <p className="text-xs text-slate-500">
-                Customise how this doctor's credentials appear on the printed A4 slip (English on left, Urdu on right).
+                Customise how this doctor&apos;s credentials appear on the printed A4 slip (English on left, Urdu on right).
               </p>
             </div>
             <span className="text-[11px] text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded font-semibold">

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { canViewPatients } from "@/lib/rbac";
 import { AdmissionStatus, AppointmentStatus, PatientStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";

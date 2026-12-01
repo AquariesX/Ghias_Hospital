@@ -2,7 +2,10 @@ import { redirect, notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import prisma from "@/lib/prisma";
+import type { ComponentProps } from "react";
 import InpatientTreatmentClient from "./InpatientTreatmentClient";
+
+type InpatientAdmissionProp = ComponentProps<typeof InpatientTreatmentClient>["admission"];
 
 export const dynamic = "force-dynamic";
 
@@ -114,7 +117,7 @@ export default async function StaffInpatientTreatmentPage({ params }: Props) {
     >
       <div className="max-w-7xl mx-auto">
         <InpatientTreatmentClient
-          admission={serializedAdmission as any}
+          admission={serializedAdmission as InpatientAdmissionProp}
           currentUserRole={user.role}
           currentUserName={`${user.firstName} ${user.lastName}`.trim()}
           availableDoctors={serializedDoctors}

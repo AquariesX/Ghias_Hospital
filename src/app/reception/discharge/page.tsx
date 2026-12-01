@@ -1,10 +1,10 @@
-import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { AdmissionStatus, Prisma } from "@prisma/client";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import Link from "next/link";
-import { BedDouble, Search, FileText, ArrowRight, Stethoscope, Clock, CheckCircle2 } from "lucide-react";
+import { BedDouble, Search, FileText, ArrowRight } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -30,8 +30,14 @@ export default async function ReceptionDischargeIndexPage({ searchParams }: Sear
   const search = sp.search?.trim() || "";
 
   // Query active admitted inpatients
-  const where: any = {
-    status: { in: ["ADMITTED", "UNDER_TREATMENT", "DISCHARGE_PENDING"] },
+  const where: Prisma.AdmissionWhereInput = {
+    status: {
+      in: [
+        AdmissionStatus.ADMITTED,
+        AdmissionStatus.UNDER_TREATMENT,
+        AdmissionStatus.DISCHARGE_PENDING,
+      ],
+    },
   };
 
   if (search) {

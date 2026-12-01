@@ -142,7 +142,8 @@ export async function PUT(
       }
     }
 
-    const { password: _p, departmentId: reqDeptId, ...doctorUpdateData } = parsed.data;
+    const { departmentId: reqDeptId, ...doctorUpdateData } = parsed.data;
+    delete (doctorUpdateData as { password?: string }).password;
 
     const updated = await prisma.doctor.update({
       where: { id },

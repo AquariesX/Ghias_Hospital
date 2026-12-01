@@ -61,10 +61,21 @@ export default function AppointmentPrintPageClient({
           ? `${latestVitals.systolicBP || "—"}/${latestVitals.diastolicBP || "—"}`
           : null;
 
+        type RxItem = {
+          id: string;
+          medicineName: string;
+          dosage: string;
+          frequency: string;
+          route: string;
+          duration: string;
+          instructions?: string | null;
+        };
+        type RxGroup = { items?: RxItem[] };
+
         // Extract medicines if consultation has prescriptions
         const medicinesList =
-          apt.consultation?.prescriptions?.flatMap((p: any) =>
-            (p.items || []).map((item: any) => ({
+          (apt.consultation?.prescriptions as RxGroup[] | undefined)?.flatMap((p) =>
+            (p.items || []).map((item) => ({
               id: item.id,
               medicineName: item.medicineName,
               dosage: item.dosage,
@@ -128,8 +139,8 @@ export default function AppointmentPrintPageClient({
         };
 
         setData(slipData);
-      } catch (e: any) {
-        setError(e.message || "Failed to load appointment details");
+      } catch (e: unknown) {
+        setError((e instanceof Error ? e.message : undefined) || "Failed to load appointment details");
       } finally {
         setLoading(false);
       }

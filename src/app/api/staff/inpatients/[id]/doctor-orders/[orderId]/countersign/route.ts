@@ -19,7 +19,7 @@ export async function POST(
       );
     }
 
-    const { id: admissionId, orderId } = await params;
+    const { orderId } = await params;
 
     const prescription = await prisma.prescription.findUnique({
       where: { id: orderId },
@@ -34,7 +34,7 @@ export async function POST(
     }
 
     // Parse existing metadata
-    let metadata: any = {};
+    let metadata: Record<string, unknown> = {};
     let orderText = prescription.notes || "";
     if (prescription.notes?.includes("[GIAS_DOCTOR_ORDER]:")) {
       try {
@@ -42,7 +42,7 @@ export async function POST(
         const jsonString = parts[1].split("\n\n")[0];
         metadata = JSON.parse(jsonString);
         orderText = parts[1].slice(jsonString.length).trim();
-      } catch (e) {
+      } catch {
         // ignore parse error
       }
     }
@@ -90,10 +90,10 @@ export async function POST(
       message: `Verbal order countersigned successfully by ${doctorName}`,
       data: updatedPrescription,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in POST countersign doctor order:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to countersign verbal order" },
+      { error: (error instanceof Error ? error.message : undefined) || "Failed to countersign verbal order" },
       { status: 500 }
     );
   }

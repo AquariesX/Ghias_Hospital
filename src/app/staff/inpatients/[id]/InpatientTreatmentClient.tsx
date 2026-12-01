@@ -10,7 +10,6 @@ import {
   ClipboardList,
   FileText,
   Bed,
-  Calendar,
   AlertTriangle,
   Stethoscope,
   HeartPulse,
@@ -23,10 +22,10 @@ import {
   AlertOctagon,
 } from "lucide-react";
 import StatusBadge from "@/components/ui/StatusBadge";
-import MedicationSheet, { MedicationAdminItem, PrescriptionGroup } from "@/components/inpatient/MedicationSheet";
+import MedicationSheet, { MedicationAdminItem } from "@/components/inpatient/MedicationSheet";
 import SafeHtmlContent from "@/components/ui/SafeHtmlContent";
 import RichNoteEditor from "@/components/ui/RichNoteEditor";
-import DoctorOrdersSection from "@/components/inpatient/DoctorOrdersSection";
+import DoctorOrdersSection, { DoctorOrderData } from "@/components/inpatient/DoctorOrdersSection";
 import VerbalOrdersPolicyView from "@/components/inpatient/VerbalOrdersPolicyView";
 
 interface InpatientTreatmentProps {
@@ -103,11 +102,17 @@ interface InpatientTreatmentProps {
       recordedAt: string;
     }>;
     medicationAdministrations: MedicationAdminItem[];
-    prescriptions: any[];
+    prescriptions: DoctorOrderData[];
   };
   currentUserRole: string;
   currentUserName?: string;
-  availableDoctors?: any[];
+  availableDoctors?: Array<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    specialization: string;
+    roomNumber?: string | null;
+  }>;
 }
 
 export default function InpatientTreatmentClient({
@@ -1357,7 +1362,7 @@ export default function InpatientTreatmentClient({
           currentUserName={currentUserName}
           attendingDoctor={admission.doctor}
           availableDoctors={availableDoctors}
-          initialOrders={admission.prescriptions as any}
+          initialOrders={admission.prescriptions}
         />
       )}
 

@@ -48,7 +48,9 @@ export default function NursePatientSearchClient() {
   }, []);
 
   useEffect(() => {
-    fetchPatients();
+    queueMicrotask(() => {
+      void fetchPatients();
+    });
   }, [fetchPatients]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useSearchParams } from "next/navigation";
+import React, { useState, useEffect, useTransition, useCallback } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   BedDouble,
@@ -13,7 +13,6 @@ import {
   ArrowRight,
   FileCheck2,
   Clock,
-  Sparkles,
   Phone,
   CreditCard,
   MapPin,
@@ -114,6 +113,8 @@ export default function AdmissionsClient({
   initialRooms?: AvailableRoom[];
 } = {}) {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const [, startTransition] = useTransition();
 
   const queryPatientId = searchParams.get("patientId");
   const queryDoctorId = searchParams.get("doctorId");
@@ -236,7 +237,9 @@ export default function AdmissionsClient({
   // Pre-load next sequential MR number for fresh walk-in / new patient
   useEffect(() => {
     if (!queryPatientId) {
-      fetchNextMRNumber();
+      startTransition(() => {
+        void fetchNextMRNumber();
+      });
     }
   }, [queryPatientId]);
 
@@ -267,13 +270,13 @@ export default function AdmissionsClient({
   }, []);
 
   // Load available hospital rooms and beds from PostgreSQL
-  const fetchAvailableRooms = async () => {
+  const fetchAvailableRooms = useCallback(async () => {
     setIsLoadingRooms(true);
     try {
       const res = await fetch("/api/rooms/available");
       if (!res.ok) {
         if (res.status === 401) {
-          window.location.href = "/login";
+          router.push("/login");
           return;
         }
         console.warn(`Failed to fetch rooms: HTTP ${res.status}`);
@@ -293,13 +296,15 @@ export default function AdmissionsClient({
     } finally {
       setIsLoadingRooms(false);
     }
-  };
+  }, [router]);
 
   useEffect(() => {
     if (!initialRooms || initialRooms.length === 0) {
-      fetchAvailableRooms();
+      startTransition(() => {
+        void fetchAvailableRooms();
+      });
     }
-  }, [initialRooms]);
+  }, [initialRooms, fetchAvailableRooms, startTransition]);
 
   const handleRoomChange = (roomId: string) => {
     setSelectedRoomId(roomId);

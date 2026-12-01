@@ -2,12 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 import prisma from "./prisma";
 import { UserRole, UserStatus, Doctor } from "@prisma/client";
+import { getJwtSecretKey } from "./jwt-secret";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "gias_auth_token";
-const JWT_SECRET =
-  process.env.JWT_SECRET ||
-  "gias_hospital_super_secret_jwt_key_2026_phase1_secure";
-const SECRET_KEY = new TextEncoder().encode(JWT_SECRET);
+const SECRET_KEY = getJwtSecretKey();
 
 export interface DoctorAuthorizedUser {
   user: {

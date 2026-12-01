@@ -340,7 +340,7 @@ export default function PermissionDocumentView({
                         Date &amp; Time: {todayStr} • {currentTime}
                       </p>
                       <div className="pt-2 flex items-center gap-2">
-                        <span>Doctor's Sign &amp; Stamp:</span>
+                        <span>Doctor&apos;s Sign &amp; Stamp:</span>
                         <span className="border-b border-dotted border-slate-600 inline-block flex-1 min-w-[120px]"></span>
                       </div>
                     </div>
@@ -434,7 +434,7 @@ export default function PermissionDocumentView({
                         Date &amp; Time: {todayStr} • {currentTime}
                       </p>
                       <div className="pt-2 flex items-center gap-2">
-                        <span>Surgeon's Sign &amp; Stamp:</span>
+                        <span>Surgeon&apos;s Sign &amp; Stamp:</span>
                         <span className="border-b border-dotted border-slate-600 inline-block flex-1 min-w-[120px]"></span>
                       </div>
                     </div>
@@ -528,7 +528,7 @@ export default function PermissionDocumentView({
                         Date &amp; Time: {todayStr} • {currentTime}
                       </p>
                       <div className="pt-2 flex items-center gap-2">
-                        <span>Doctor's Sign &amp; Stamp:</span>
+                        <span>Doctor&apos;s Sign &amp; Stamp:</span>
                         <span className="border-b border-dotted border-slate-600 inline-block flex-1 min-w-[120px]"></span>
                       </div>
                     </div>

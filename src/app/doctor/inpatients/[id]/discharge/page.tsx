@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import prisma from "@/lib/prisma";
 import DischargeWorkflowForm from "./DischargeWorkflowForm";
-import { ArrowLeft, Stethoscope, Bed } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 

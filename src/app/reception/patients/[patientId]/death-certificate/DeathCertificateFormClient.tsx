@@ -64,7 +64,6 @@ export default function DeathCertificateFormClient({
   patient,
   admissions,
   doctors,
-  userRole,
 }: DeathCertificateFormClientProps) {
   const router = useRouter();
 
@@ -117,7 +116,11 @@ export default function DeathCertificateFormClient({
   const selectedDoctor = doctors.find((d) => d.id === doctorId) || null;
 
   const birthDate = patient.dateOfBirth ? new Date(patient.dateOfBirth) : null;
-  const ageYears = birthDate ? Math.floor((Date.now() - birthDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25)) : "—";
+  const todayMs = new Date().getTime();
+  const ageYears =
+    birthDate && !isNaN(birthDate.getTime())
+      ? Math.floor((todayMs - birthDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25))
+      : "—";
 
   const previewData: DeathCertificateData = {
     hospitalName: "GIAS HOSPITAL PHALIA",
@@ -208,8 +211,8 @@ export default function DeathCertificateFormClient({
 
       const result = await res.json();
       router.push(`/reception/death-certificate/${result.certificate.id}/print`);
-    } catch (err: any) {
-      setErrorMsg(err.message || "An unexpected error occurred");
+    } catch (err: unknown) {
+      setErrorMsg((err instanceof Error ? err.message : undefined) || "An unexpected error occurred");
       setIsSubmitting(false);
     }
   };

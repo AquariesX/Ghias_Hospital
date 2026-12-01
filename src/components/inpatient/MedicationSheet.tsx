@@ -12,8 +12,6 @@ import {
   Calendar,
   Clock,
   User,
-  FileText,
-  Filter,
   RefreshCw,
   X,
   Stethoscope,
@@ -103,7 +101,6 @@ export default function MedicationSheet({
   admissionNumber,
   patientId,
   patientName,
-  mrNumber,
   roomBedNo,
   initialMedications = [],
   prescriptions = [],
@@ -250,8 +247,8 @@ export default function MedicationSheet({
       setSuccessBanner(`Medication administration for "${newRecord.medicineName}" recorded as ${newRecord.status}.`);
       setTimeout(() => setSuccessBanner(null), 5000);
       setIsModalOpen(false);
-    } catch (err: any) {
-      setErrorMessage(err.message || "An unexpected error occurred while saving the record.");
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : undefined) || "An unexpected error occurred while saving the record.");
     } finally {
       setSubmitting(false);
     }
@@ -690,7 +687,17 @@ export default function MedicationSheet({
                   </label>
                   <select
                     value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as any)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      if (
+                        value === "GIVEN" ||
+                        value === "MISSED" ||
+                        value === "REFUSED" ||
+                        value === "HELD"
+                      ) {
+                        setFormStatus(value);
+                      }
+                    }}
                     className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs bg-white font-bold text-slate-800 focus:ring-2 focus:ring-teal-500 focus:outline-none"
                   >
                     <option value="GIVEN">GIVEN</option>

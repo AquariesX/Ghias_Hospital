@@ -1,10 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAppointmentAccess } from "@/lib/appointment-auth";
+import { ensureDefaultOpdDepartment } from "@/lib/department-defaults";
 
 export async function GET(request: NextRequest) {
   try {
     await requireAppointmentAccess(request);
+
+    const doctorSelect = {
+      id: true,
+      doctorNumber: true,
+      firstName: true,
+      lastName: true,
+      specialization: true,
+      roomNumber: true,
+      consultationFee: true,
+      regularFee: true,
+      followUpFee: true,
+      emergencyFee: true,
+      availability: true,
+      status: true,
+      qualifications: true,
+      designationEnglish: true,
+      nameUrdu: true,
+      specializationUrdu: true,
+      qualificationsUrdu: true,
+      subSpecialtyUrdu: true,
+    } as const;
 
     const [departments, unassignedDoctors] = await Promise.all([
       prisma.department.findMany({
@@ -16,26 +38,7 @@ export async function GET(request: NextRequest) {
           description: true,
           doctors: {
             where: { status: "ACTIVE" },
-            select: {
-              id: true,
-              doctorNumber: true,
-              firstName: true,
-              lastName: true,
-              specialization: true,
-              roomNumber: true,
-              consultationFee: true,
-              regularFee: true,
-              followUpFee: true,
-              emergencyFee: true,
-              availability: true,
-              status: true,
-              qualifications: true,
-              designationEnglish: true,
-              nameUrdu: true,
-              specializationUrdu: true,
-              qualificationsUrdu: true,
-              subSpecialtyUrdu: true,
-            },
+            select: doctorSelect,
             orderBy: { firstName: "asc" },
           },
         },
@@ -43,26 +46,7 @@ export async function GET(request: NextRequest) {
       }),
       prisma.doctor.findMany({
         where: { status: "ACTIVE", departmentId: null },
-        select: {
-          id: true,
-          doctorNumber: true,
-          firstName: true,
-          lastName: true,
-          specialization: true,
-          roomNumber: true,
-          consultationFee: true,
-          regularFee: true,
-          followUpFee: true,
-          emergencyFee: true,
-          availability: true,
-          status: true,
-          qualifications: true,
-          designationEnglish: true,
-          nameUrdu: true,
-          specializationUrdu: true,
-          qualificationsUrdu: true,
-          subSpecialtyUrdu: true,
-        },
+        select: doctorSelect,
         orderBy: { firstName: "asc" },
       }),
     ]);
@@ -85,20 +69,33 @@ export async function GET(request: NextRequest) {
     }));
 
     if (unassignedDoctors.length > 0) {
-      const existingOpd = formattedDepartments.find(
-        (d) => d.code === "OPD" || d.code === "GEN" || d.name.toLowerCase().includes("opd")
+      let existingOpd = formattedDepartments.find(
+        (d) =>
+          d.code === "OPD" ||
+          d.code === "GEN" ||
+          d.name.toLowerCase().includes("opd") ||
+          d.name.toLowerCase().includes("general")
       );
-      if (existingOpd) {
-        // Merge unassigned doctors into existing OPD department without creating duplicate department
-        existingOpd.doctors = [...existingOpd.doctors, ...unassignedDoctors];
-      } else {
-        formattedDepartments.push({
-          id: "general-opd-unassigned",
-          code: "GEN",
-          name: "General Consultation / OPD",
-          description: "Doctors assigned to consultation rooms",
-          doctors: unassignedDoctors,
-        });
+
+      // Never invent non-UUID department ids — booking Zod requires real UUIDs
+      if (!existingOpd) {
+        const ensured = await ensureDefaultOpdDepartment();
+        existingOpd = {
+          id: ensured.id,
+          code: ensured.code,
+          name: ensured.name,
+          description: "Outpatient Department / General Consultation",
+          doctors: [],
+        };
+        formattedDepartments.unshift(existingOpd);
+      }
+
+      const seen = new Set(existingOpd.doctors.map((d) => d.id));
+      for (const doc of unassignedDoctors) {
+        if (!seen.has(doc.id)) {
+          existingOpd.doctors.push(doc);
+          seen.add(doc.id);
+        }
       }
     }
 

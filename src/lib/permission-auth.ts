@@ -31,8 +31,9 @@ const PERMISSION_MANAGE_ROLES: UserRole[] = [
  * Throws a NextResponse if unauthenticated or forbidden.
  */
 export async function requirePermissionAccess(
-  _request?: NextRequest
+  request?: NextRequest
 ): Promise<AuthenticatedUser> {
+  void request;
   const user = await getCurrentUser();
 
   if (!user) {
@@ -64,8 +65,9 @@ export async function requirePermissionAccess(
  * and print patient permissions (Admin, Receptionist, Staff).
  */
 export async function requirePermissionManage(
-  _request?: NextRequest
+  request?: NextRequest
 ): Promise<AuthenticatedUser> {
+  void request;
   const user = await getCurrentUser();
 
   if (!user) {

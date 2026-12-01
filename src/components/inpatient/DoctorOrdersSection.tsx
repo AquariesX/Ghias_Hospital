@@ -8,9 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Printer,
-  FileText,
   AlertOctagon,
-  ShieldCheck,
   UserCheck,
   X,
   Pill,
@@ -25,7 +23,7 @@ interface PrescriptionItem {
   frequency: string;
   route: string;
   duration: string;
-  instructions?: string | null;
+  instructions: string | null;
 }
 
 interface Doctor {
@@ -88,7 +86,7 @@ export function parseDoctorOrderNotes(notes?: string | null) {
         ...metadata,
         rawText,
       };
-    } catch (e) {
+    } catch {
       // Fallback
     }
   }
@@ -112,7 +110,6 @@ export function parseDoctorOrderNotes(notes?: string | null) {
 
 export default function DoctorOrdersSection({
   admissionId,
-  patientId,
   patientName,
   currentUserRole,
   currentUserName,
@@ -267,8 +264,8 @@ export default function DoctorOrdersSection({
         setIsAddOrderModalOpen(false);
         setSuccessMessage(null);
       }, 1500);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Failed to save order");
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : undefined) || "Failed to save order");
     } finally {
       setSubmitting(false);
     }
@@ -287,8 +284,8 @@ export default function DoctorOrdersSection({
       setOrders((prev) =>
         prev.map((ord) => (ord.id === orderId ? data.data : ord))
       );
-    } catch (err: any) {
-      alert(err.message || "Error countersigning order");
+    } catch (err: unknown) {
+      alert((err instanceof Error ? err.message : undefined) || "Error countersigning order");
     } finally {
       setCountersigningId(null);
     }
@@ -716,7 +713,10 @@ export default function DoctorOrdersSection({
                   </label>
                   <select
                     value={urgency}
-                    onChange={(e) => setUrgency(e.target.value as any)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === "ROUTINE" || v === "URGENT" || v === "STAT") setUrgency(v);
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold focus:outline-teal-600"
                   >
                     <option value="ROUTINE">ROUTINE (Standard Ward Care)</option>
@@ -767,7 +767,20 @@ export default function DoctorOrdersSection({
                   <label className="block font-bold text-slate-700 mb-1">Order Category</label>
                   <select
                     value={orderType}
-                    onChange={(e) => setOrderType(e.target.value as any)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (
+                        v === "MEDICATION" ||
+                        v === "INVESTIGATION" ||
+                        v === "NURSING_CARE" ||
+                        v === "DIET" ||
+                        v === "PROCEDURE" ||
+                        v === "MONITORING" ||
+                        v === "GENERAL"
+                      ) {
+                        setOrderType(v);
+                      }
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold focus:outline-teal-600"
                   >
                     <option value="MEDICATION">Medication / Prescription Order</option>
@@ -901,7 +914,7 @@ export default function DoctorOrdersSection({
                       required
                     />
                     <span className="text-[11px] font-bold leading-tight">
-                      I certify that I have executed a 'Read-Back &amp; Verified' with the ordering physician, confirmed the dose details, and verified that this order contains NO high-alert or high-risk medications.
+                      I certify that I have executed a Read-Back &amp; Verified with the ordering physician, confirmed the dose details, and verified that this order contains NO high-alert or high-risk medications.
                     </span>
                   </label>
                   <p className="text-[10px] text-rose-700 italic">

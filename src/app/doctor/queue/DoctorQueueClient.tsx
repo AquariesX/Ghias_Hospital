@@ -170,29 +170,6 @@ export default function DoctorQueueClient({
       .catch(() => setIsLoading(false));
   };
 
-  // Status Action: Start Consultation, Mark Completed, Skip, Call Next
-  const handleAction = async (appointmentId: string, newStatus: string) => {
-    setActionInProgress(appointmentId);
-    try {
-      const res = await fetch(`/api/appointments/${appointmentId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
-      });
-
-      if (res.ok) {
-        refreshQueue();
-      } else {
-        const err = await res.json();
-        alert(err.error || "Failed to update appointment status");
-      }
-    } catch {
-      alert("Network error performing queue action");
-    } finally {
-      setActionInProgress(null);
-    }
-  };
-
   const startConsultation = async (appointmentId: string) => {
     setActionInProgress(appointmentId);
     try {

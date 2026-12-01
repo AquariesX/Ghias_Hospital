@@ -11,6 +11,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data: numbers,
+      // Top-level aliases for booking/reception clients
+      patientNumber: numbers.patientNumber,
+      mrNumber: numbers.mrNumber,
     });
   } catch (error) {
     if (error instanceof NextResponse) return error;

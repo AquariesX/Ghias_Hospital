@@ -14,8 +14,6 @@ import {
   User,
   BedDouble,
   Stethoscope,
-  Clock,
-  Calendar,
   Layers,
   ArrowRight,
   RefreshCw,
@@ -165,24 +163,26 @@ export default function PermissionsClient() {
         ? `Dr. ${selectedAdmission.doctor.firstName} ${selectedAdmission.doctor.lastName}`
         : "";
 
-      setConsentFields((prev) => ({
-        ...prev,
-        giverName:
-          prev.giverName ||
-          selectedPatient.relatedPersonName ||
-          `${selectedPatient.firstName} ${selectedPatient.lastName}`,
-        relationToPatient:
-          prev.relationToPatient || selectedPatient.relationType || "خود / مریض",
-        relationPersonName:
-          prev.relationPersonName || selectedPatient.relatedPersonName || "",
-        procedureName:
-          prev.procedureName ||
-          selectedAdmission?.provisionalDiagnosis ||
-          selectedAdmission?.treatmentPlan ||
-          "علاج و سرجری",
-        doctorName: prev.doctorName || doctorFullName,
-        anesthetistName: prev.anesthetistName || doctorFullName,
-      }));
+      startTransition(() => {
+        setConsentFields((prev) => ({
+          ...prev,
+          giverName:
+            prev.giverName ||
+            selectedPatient.relatedPersonName ||
+            `${selectedPatient.firstName} ${selectedPatient.lastName}`,
+          relationToPatient:
+            prev.relationToPatient || selectedPatient.relationType || "خود / مریض",
+          relationPersonName:
+            prev.relationPersonName || selectedPatient.relatedPersonName || "",
+          procedureName:
+            prev.procedureName ||
+            selectedAdmission?.provisionalDiagnosis ||
+            selectedAdmission?.treatmentPlan ||
+            "علاج و سرجری",
+          doctorName: prev.doctorName || doctorFullName,
+          anesthetistName: prev.anesthetistName || doctorFullName,
+        }));
+      });
     }
   }, [selectedPatient, selectedAdmission]);
 
@@ -210,7 +210,9 @@ export default function PermissionsClient() {
 
   // Initial fetch for admitted patients
   useEffect(() => {
-    fetchAdmittedPatients();
+    startTransition(() => {
+      void fetchAdmittedPatients();
+    });
   }, []);
 
   // Debounce search on admitted patients list
@@ -283,7 +285,9 @@ export default function PermissionsClient() {
   // Debounced search for all patients
   useEffect(() => {
     if (!searchQuery.trim() || searchQuery.trim().length < 2) {
-      setSearchResults([]);
+      startTransition(() => {
+        setSearchResults([]);
+      });
       return;
     }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { requireDayEndOrExpenseAccess } from "@/lib/billing-auth";
 import { createAuditLog } from "@/lib/audit";
 
@@ -32,7 +33,7 @@ export async function PUT(
       return NextResponse.json({ error: "Expense record not found" }, { status: 404 });
     }
 
-    const dataToUpdate: Record<string, any> = {};
+    const dataToUpdate: Prisma.ExpenseUpdateInput = {};
     if (validated.title !== undefined) dataToUpdate.title = validated.title.trim();
     if (validated.description !== undefined) dataToUpdate.description = validated.description?.trim() || null;
     if (validated.amount !== undefined) dataToUpdate.amount = validated.amount;

@@ -4,7 +4,7 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
 import { generateNextReferralNumber } from "@/lib/referral-number";
-import { AdmissionStatus, BedStatus, PatientStatus } from "@prisma/client";
+import { AdmissionStatus, BedStatus, PatientStatus, Prisma } from "@prisma/client";
 
 const treatmentItemSchema = z.object({
   srNo: z.number().optional(),
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get("search")?.trim() || "";
     const patientId = searchParams.get("patientId")?.trim() || "";
 
-    const where: any = {};
+    const where: Prisma.PatientReferralWhereInput = {};
 
     if (patientId) {
       where.patientId = patientId;

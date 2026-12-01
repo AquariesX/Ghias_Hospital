@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
+import { getJwtSecretKey } from "@/lib/jwt-secret";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "gias_auth_token";
-const JWT_SECRET = process.env.JWT_SECRET || "gias_hospital_super_secret_jwt_key_2026_phase1_secure";
-const SECRET_KEY = new TextEncoder().encode(JWT_SECRET);
+const SECRET_KEY = getJwtSecretKey();
 
 interface DecodedToken {
   sub: string;
@@ -91,6 +91,15 @@ function isRoleAuthorizedForPath(role: string, pathname: string): boolean {
       role === "STAFF"
     );
   }
+  if (pathname.startsWith("/emergency")) {
+    return (
+      role === "ADMIN" ||
+      role === "DOCTOR" ||
+      role === "NURSE" ||
+      role === "RECEPTIONIST" ||
+      role === "STAFF"
+    );
+  }
   return true;
 }
 
@@ -107,7 +116,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/patients") ||
     pathname.startsWith("/appointments") ||
     pathname.startsWith("/admissions") ||
-    pathname.startsWith("/reports");
+    pathname.startsWith("/reports") ||
+    pathname.startsWith("/emergency");
 
   const isLoginPath = pathname === "/login";
   const isRootPath = pathname === "/";
@@ -163,5 +173,6 @@ export const config = {
     "/appointments/:path*",
     "/admissions/:path*",
     "/reports/:path*",
+    "/emergency/:path*",
   ],
 };

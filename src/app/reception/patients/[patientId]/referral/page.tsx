@@ -5,7 +5,7 @@ import prisma from "@/lib/prisma";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import ReferralFormClient from "./ReferralFormClient";
 import Link from "next/link";
-import { ArrowLeft, Send } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 

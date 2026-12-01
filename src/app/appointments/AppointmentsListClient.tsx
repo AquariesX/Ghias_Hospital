@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { ageYearsFromDateOfBirth } from "@/lib/id";
 import Link from "next/link";
 import {
   Calendar,
@@ -11,9 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Printer,
-  Receipt,
 } from "lucide-react";
-import AppointmentPrintSlip, { AppointmentSlipData } from "@/components/appointments/AppointmentPrintSlip";
+import AppointmentPrintSlip from "@/components/appointments/AppointmentPrintSlip";
 
 interface AppointmentItem {
   id: string;
@@ -90,6 +90,7 @@ export default function AppointmentsListClient({
   initialDepartments = [],
   initialDoctors = [],
 }: AppointmentsListClientProps) {
+  const [ageReferenceMs] = useState(() => Date.now());
   // Filters
   const [dateFilter, setDateFilter] = useState<string>("today");
   const [customDate, setCustomDate] = useState<string>("");
@@ -803,19 +804,9 @@ export default function AppointmentsListClient({
             patientName: `${printSlipApt.patient.firstName} ${printSlipApt.patient.lastName}`,
             patientPhone: printSlipApt.patient.phone,
             patientGender: printSlipApt.patient.gender,
-            patientAge: (() => {
-              try {
-                if (printSlipApt.patient.dateOfBirth) {
-                  const b = new Date(printSlipApt.patient.dateOfBirth);
-                  if (!isNaN(b.getTime())) {
-                    return Math.floor((Date.now() - b.getTime()) / (1000 * 60 * 60 * 24 * 365.25));
-                  }
-                }
-                return null;
-              } catch {
-                return null;
-              }
-            })(),
+            patientAge: printSlipApt.patient.dateOfBirth
+              ? ageYearsFromDateOfBirth(printSlipApt.patient.dateOfBirth, ageReferenceMs)
+              : null,
             guardianName: printSlipApt.patient.relatedPersonName,
             relationType: printSlipApt.patient.relationType,
             address: printSlipApt.patient.address,

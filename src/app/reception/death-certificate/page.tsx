@@ -1,10 +1,10 @@
-import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import Link from "next/link";
-import { Search, FileText, Printer, Plus, HeartCrack } from "lucide-react";
+import { Search, Printer, Plus, HeartCrack } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -29,7 +29,7 @@ export default async function ReceptionDeathCertificateIndexPage({ searchParams 
   const sp = await searchParams;
   const search = sp.search?.trim() || "";
 
-  const where: any = {};
+  const where: Prisma.DeathCertificateWhereInput = {};
   if (search) {
     where.OR = [
       { certificateNumber: { contains: search, mode: "insensitive" } },

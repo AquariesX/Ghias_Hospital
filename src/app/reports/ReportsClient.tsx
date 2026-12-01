@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { getErrorMessage } from "@/lib/errors";
 import Link from "next/link";
 import {
   BarChart3,
@@ -12,7 +13,6 @@ import {
   ShieldAlert,
   Printer,
   RefreshCw,
-  Clock,
   Filter,
   Receipt,
   FileText,
@@ -26,14 +26,63 @@ type ReportType =
   | "clinical"
   | "audit";
 
+type ReportRow = { id: string } & Record<string, unknown>;
+
+interface ReportSummary {
+  total?: number;
+  consultations?: number;
+  vitalsRecorded?: number;
+  prescriptions?: number;
+  medicationsAdministered?: number;
+  nursingNotes?: number;
+  topActions?: Array<{ label: string; count: number }>;
+  [key: string]: unknown;
+}
+
+interface ReportResponse {
+  summary: ReportSummary;
+  data: ReportRow[];
+}
+
+function displayMetric(value: unknown): string | number {
+  if (typeof value === "number" || typeof value === "string") return value;
+  return 0;
+}
+
+function rowString(row: ReportRow | Record<string, unknown> | null, key: string): string {
+  if (!row) return "";
+  const value = row[key];
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return "";
+}
+
+function rowRecord(row: ReportRow, key: string): Record<string, unknown> | null {
+  const value = row[key];
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return null;
+}
+
+function formatDateValue(value: unknown): string {
+  if (typeof value !== "string" && typeof value !== "number" && !(value instanceof Date)) return "—";
+  try {
+    return new Date(value).toLocaleDateString();
+  } catch {
+    return "—";
+  }
+}
+
 export default function ReportsClient() {
   const [activeType, setActiveType] = useState<ReportType>("patients");
   const [dateRange, setDateRange] = useState("all");
   const [isLoading, setIsLoading] = useState(true);
-  const [reportData, setReportData] = useState<any>(null);
+  const [reportData, setReportData] = useState<ReportResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const fetchReport = async () => {
+  const fetchReport = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
     try {
@@ -42,17 +91,19 @@ export default function ReportsClient() {
       if (!res.ok) {
         throw new Error(data.error || "Failed to load report data");
       }
-      setReportData(data);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Failed to load report data");
+      setReportData(data as ReportResponse);
+    } catch (err: unknown) {
+      setErrorMessage(getErrorMessage(err, "Failed to load report data"));
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [activeType, dateRange]);
 
   useEffect(() => {
-    fetchReport();
-  }, [activeType, dateRange]);
+    queueMicrotask(() => {
+      void fetchReport();
+    });
+  }, [fetchReport]);
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -180,22 +231,22 @@ export default function ReportsClient() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Total Patients</span>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{reportData.summary.total}</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">{displayMetric(reportData.summary.total)}</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Registered in system</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-teal-600 tracking-wider block">Active Care</span>
-                <p className="text-2xl font-bold text-teal-800 mt-1">{reportData.summary.active}</p>
+                <p className="text-2xl font-bold text-teal-800 mt-1">{displayMetric(reportData.summary.active)}</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Under outpatient / inpatient care</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-rose-600 tracking-wider block">Critical</span>
-                <p className="text-2xl font-bold text-rose-700 mt-1">{reportData.summary.critical}</p>
+                <p className="text-2xl font-bold text-rose-700 mt-1">{displayMetric(reportData.summary.critical)}</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Requiring emergency attention</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Discharged</span>
-                <p className="text-2xl font-bold text-slate-700 mt-1">{reportData.summary.discharged}</p>
+                <p className="text-2xl font-bold text-slate-700 mt-1">{displayMetric(reportData.summary.discharged)}</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Completed hospital course</p>
               </div>
             </div>
@@ -205,19 +256,19 @@ export default function ReportsClient() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Total Admissions</span>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{reportData.summary.total}</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">{displayMetric(reportData.summary.total)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-teal-600 tracking-wider block">Admitted &amp; In Ward</span>
-                <p className="text-2xl font-bold text-teal-800 mt-1">{reportData.summary.admitted}</p>
+                <p className="text-2xl font-bold text-teal-800 mt-1">{displayMetric(reportData.summary.admitted)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-amber-600 tracking-wider block">Discharge Pending</span>
-                <p className="text-2xl font-bold text-amber-700 mt-1">{reportData.summary.dischargePending}</p>
+                <p className="text-2xl font-bold text-amber-700 mt-1">{displayMetric(reportData.summary.dischargePending)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-emerald-600 tracking-wider block">Discharged</span>
-                <p className="text-2xl font-bold text-emerald-700 mt-1">{reportData.summary.discharged}</p>
+                <p className="text-2xl font-bold text-emerald-700 mt-1">{displayMetric(reportData.summary.discharged)}</p>
               </div>
             </div>
           )}
@@ -226,12 +277,12 @@ export default function ReportsClient() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Total Discharged</span>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{reportData.summary.total}</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">{displayMetric(reportData.summary.total)}</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Patients safely completed care</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-teal-600 tracking-wider block">Average Length of Stay</span>
-                <p className="text-2xl font-bold text-teal-800 mt-1">{reportData.summary.averageStayDays} <span className="text-sm font-normal text-slate-500">days</span></p>
+                <p className="text-2xl font-bold text-teal-800 mt-1">{displayMetric(reportData.summary.averageStayDays)} <span className="text-sm font-normal text-slate-500">days</span></p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Inpatient bed duration</p>
               </div>
             </div>
@@ -241,19 +292,19 @@ export default function ReportsClient() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Total Booked</span>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{reportData.summary.total}</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">{displayMetric(reportData.summary.total)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-emerald-600 tracking-wider block">Completed</span>
-                <p className="text-2xl font-bold text-emerald-800 mt-1">{reportData.summary.completed}</p>
+                <p className="text-2xl font-bold text-emerald-800 mt-1">{displayMetric(reportData.summary.completed)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-blue-600 tracking-wider block">Waiting in Queue</span>
-                <p className="text-2xl font-bold text-blue-800 mt-1">{reportData.summary.waiting}</p>
+                <p className="text-2xl font-bold text-blue-800 mt-1">{displayMetric(reportData.summary.waiting)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-rose-600 tracking-wider block">No Show / Missed</span>
-                <p className="text-2xl font-bold text-rose-700 mt-1">{reportData.summary.noShow}</p>
+                <p className="text-2xl font-bold text-rose-700 mt-1">{displayMetric(reportData.summary.noShow)}</p>
               </div>
             </div>
           )}
@@ -262,23 +313,23 @@ export default function ReportsClient() {
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Consultations</span>
-                <p className="text-xl font-bold text-slate-900 mt-1">{reportData.summary.consultations}</p>
+                <p className="text-xl font-bold text-slate-900 mt-1">{displayMetric(reportData.summary.consultations)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-teal-600 tracking-wider block">Vitals Logged</span>
-                <p className="text-xl font-bold text-teal-800 mt-1">{reportData.summary.vitalsRecorded}</p>
+                <p className="text-xl font-bold text-teal-800 mt-1">{displayMetric(reportData.summary.vitalsRecorded)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-purple-600 tracking-wider block">Prescriptions</span>
-                <p className="text-xl font-bold text-purple-800 mt-1">{reportData.summary.prescriptions}</p>
+                <p className="text-xl font-bold text-purple-800 mt-1">{displayMetric(reportData.summary.prescriptions)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-emerald-600 tracking-wider block">Med Admin (MAR)</span>
-                <p className="text-xl font-bold text-emerald-800 mt-1">{reportData.summary.medicationsAdministered}</p>
+                <p className="text-xl font-bold text-emerald-800 mt-1">{displayMetric(reportData.summary.medicationsAdministered)}</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-xs">
                 <span className="text-[10px] uppercase font-bold text-blue-600 tracking-wider block">Nursing Notes</span>
-                <p className="text-xl font-bold text-blue-800 mt-1">{reportData.summary.nursingNotes}</p>
+                <p className="text-xl font-bold text-blue-800 mt-1">{displayMetric(reportData.summary.nursingNotes)}</p>
               </div>
             </div>
           )}
@@ -286,9 +337,9 @@ export default function ReportsClient() {
           {activeType === "audit" && (
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
               <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Total System Audit Events</span>
-              <p className="text-2xl font-bold text-slate-900 mt-1">{reportData.summary.total}</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1">{displayMetric(reportData.summary.total)}</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                {reportData.summary.topActions?.map((act: any) => (
+                {reportData.summary.topActions?.map((act) => (
                   <span key={act.label} className="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-semibold text-slate-700">
                     {act.label}: <span className="font-bold text-slate-900">{act.count}</span>
                   </span>
@@ -373,46 +424,51 @@ export default function ReportsClient() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {reportData.data.map((row: any) => (
+                    {reportData.data.map((row) => {
+                      const patient = rowRecord(row, "patient");
+                      const doctor = rowRecord(row, "doctor");
+                      const department = rowRecord(row, "department");
+                      const bloodGroup = rowString(row, "bloodGroup");
+                      return (
                       <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
                         {activeType === "patients" && (
                           <>
-                            <td className="px-4 py-3 font-semibold text-slate-900">{row.firstName} {row.lastName}</td>
-                            <td className="px-4 py-3 font-mono text-teal-700 font-medium">{row.mrNumber || row.patientNumber}</td>
-                            <td className="px-4 py-3 text-slate-600">{row.gender}</td>
-                            <td className="px-4 py-3 text-slate-600">{row.bloodGroup?.replace("_", " ")}</td>
-                            <td className="px-4 py-3"><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800">{row.status}</span></td>
-                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{new Date(row.createdAt).toLocaleDateString()}</td>
+                            <td className="px-4 py-3 font-semibold text-slate-900">{rowString(row, "firstName")} {rowString(row, "lastName")}</td>
+                            <td className="px-4 py-3 font-mono text-teal-700 font-medium">{rowString(row, "mrNumber") || rowString(row, "patientNumber")}</td>
+                            <td className="px-4 py-3 text-slate-600">{rowString(row, "gender")}</td>
+                            <td className="px-4 py-3 text-slate-600">{bloodGroup ? bloodGroup.replace("_", " ") : ""}</td>
+                            <td className="px-4 py-3"><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800">{rowString(row, "status")}</span></td>
+                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{formatDateValue(row.createdAt)}</td>
                           </>
                         )}
                         {activeType === "admissions" && (
                           <>
-                            <td className="px-4 py-3 font-mono font-bold text-teal-700">{row.admissionNumber}</td>
-                            <td className="px-4 py-3 font-semibold text-slate-900">{row.patient?.firstName} {row.patient?.lastName}</td>
-                            <td className="px-4 py-3 text-slate-600">{row.admissionSource}</td>
-                            <td className="px-4 py-3 text-slate-600">{row.doctor ? `Dr. ${row.doctor.firstName} ${row.doctor.lastName}` : "On-Call"}</td>
-                            <td className="px-4 py-3"><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800">{row.status}</span></td>
-                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{new Date(row.admissionDate).toLocaleDateString()}</td>
+                            <td className="px-4 py-3 font-mono font-bold text-teal-700">{rowString(row, "admissionNumber")}</td>
+                            <td className="px-4 py-3 font-semibold text-slate-900">{patient ? `${rowString(patient, "firstName")} ${rowString(patient, "lastName")}` : ""}</td>
+                            <td className="px-4 py-3 text-slate-600">{rowString(row, "admissionSource")}</td>
+                            <td className="px-4 py-3 text-slate-600">{doctor ? `Dr. ${rowString(doctor, "firstName")} ${rowString(doctor, "lastName")}` : "On-Call"}</td>
+                            <td className="px-4 py-3"><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800">{rowString(row, "status")}</span></td>
+                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{formatDateValue(row.admissionDate)}</td>
                           </>
                         )}
                         {activeType === "discharges" && (
                           <>
-                            <td className="px-4 py-3 font-mono font-bold text-teal-700">{row.admissionNumber}</td>
-                            <td className="px-4 py-3 font-semibold text-slate-900">{row.patientName}</td>
-                            <td className="px-4 py-3 text-slate-600">{row.doctorName}</td>
-                            <td className="px-4 py-3 font-mono font-bold text-slate-800">{row.stayDays} days</td>
-                            <td className="px-4 py-3 text-slate-700">{row.finalDiagnosis}</td>
-                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{new Date(row.dischargeDate).toLocaleDateString()}</td>
+                            <td className="px-4 py-3 font-mono font-bold text-teal-700">{rowString(row, "admissionNumber")}</td>
+                            <td className="px-4 py-3 font-semibold text-slate-900">{rowString(row, "patientName")}</td>
+                            <td className="px-4 py-3 text-slate-600">{rowString(row, "doctorName")}</td>
+                            <td className="px-4 py-3 font-mono font-bold text-slate-800">{rowString(row, "stayDays")} days</td>
+                            <td className="px-4 py-3 text-slate-700">{rowString(row, "finalDiagnosis")}</td>
+                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{formatDateValue(row.dischargeDate)}</td>
                           </>
                         )}
                         {activeType === "appointments" && (
                           <>
-                            <td className="px-4 py-3 font-mono font-bold text-teal-700">{row.appointmentNumber}</td>
-                            <td className="px-4 py-3 font-semibold text-slate-900">{row.patient?.firstName} {row.patient?.lastName}</td>
-                            <td className="px-4 py-3 text-slate-600">Dr. {row.doctor?.firstName} {row.doctor?.lastName} ({row.department?.name})</td>
+                            <td className="px-4 py-3 font-mono font-bold text-teal-700">{rowString(row, "appointmentNumber")}</td>
+                            <td className="px-4 py-3 font-semibold text-slate-900">{patient ? `${rowString(patient, "firstName")} ${rowString(patient, "lastName")}` : ""}</td>
+                            <td className="px-4 py-3 text-slate-600">Dr. {rowString(doctor, "firstName")} {rowString(doctor, "lastName")} ({rowString(department, "name")})</td>
                             <td className="px-4 py-3">
                               {(() => {
-                                const r = (row.reason || "").toLowerCase();
+                                const r = rowString(row, "reason").toLowerCase();
                                 if (r.startsWith("ultrasound:") || r.includes("ultrasound")) {
                                   return <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800">Ultrasound</span>;
                                 }
@@ -422,33 +478,33 @@ export default function ReportsClient() {
                                 if (r.startsWith("lab test:") || r.startsWith("lab:") || r.includes("lab test")) {
                                   return <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Lab Test</span>;
                                 }
-                                return <span className="text-slate-600">{row.appointmentType}</span>;
+                                return <span className="text-slate-600">{rowString(row, "appointmentType")}</span>;
                               })()}
                             </td>
-                            <td className="px-4 py-3"><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800">{row.status}</span></td>
-                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{new Date(row.appointmentDate).toLocaleDateString()} {row.appointmentTime}</td>
+                            <td className="px-4 py-3"><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800">{rowString(row, "status")}</span></td>
+                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{formatDateValue(row.appointmentDate)} {rowString(row, "appointmentTime")}</td>
                           </>
                         )}
                         {activeType === "clinical" && (
                           <>
-                            <td className="px-4 py-3 font-mono font-bold text-teal-700">{row.consultationNumber || row.id.slice(0, 8)}</td>
-                            <td className="px-4 py-3 font-semibold text-slate-900">{row.patient?.firstName} {row.patient?.lastName}</td>
-                            <td className="px-4 py-3 text-slate-600">Dr. {row.doctor?.firstName} {row.doctor?.lastName}</td>
-                            <td className="px-4 py-3 text-slate-700">{row.diagnosis || "—"}</td>
-                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{new Date(row.consultationDate).toLocaleDateString()}</td>
+                            <td className="px-4 py-3 font-mono font-bold text-teal-700">{rowString(row, "consultationNumber") || row.id.slice(0, 8)}</td>
+                            <td className="px-4 py-3 font-semibold text-slate-900">{patient ? `${rowString(patient, "firstName")} ${rowString(patient, "lastName")}` : ""}</td>
+                            <td className="px-4 py-3 text-slate-600">Dr. {rowString(doctor, "firstName")} {rowString(doctor, "lastName")}</td>
+                            <td className="px-4 py-3 text-slate-700">{rowString(row, "diagnosis") || "—"}</td>
+                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{formatDateValue(row.consultationDate)}</td>
                           </>
                         )}
                         {activeType === "audit" && (
                           <>
-                            <td className="px-4 py-3 font-bold text-slate-900">{row.action}</td>
-                            <td className="px-4 py-3 text-slate-600">{row.entity}</td>
-                            <td className="px-4 py-3 text-slate-700">{row.userName || "System"}</td>
-                            <td className="px-4 py-3 text-slate-500">{row.userRole || "—"}</td>
-                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{new Date(row.timestamp).toLocaleString()}</td>
+                            <td className="px-4 py-3 font-bold text-slate-900">{rowString(row, "action")}</td>
+                            <td className="px-4 py-3 text-slate-600">{rowString(row, "entity")}</td>
+                            <td className="px-4 py-3 text-slate-700">{rowString(row, "userName") || "System"}</td>
+                            <td className="px-4 py-3 text-slate-500">{rowString(row, "userRole") || "—"}</td>
+                            <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">{formatDateValue(row.timestamp)}</td>
                           </>
                         )}
                       </tr>
-                    ))}
+                    );})}
                   </tbody>
                 </table>
               </div>

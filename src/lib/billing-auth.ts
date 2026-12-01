@@ -14,8 +14,9 @@ export interface AuthenticatedAdminUser {
  * Throws a NextResponse if unauthenticated (401) or unauthorized (403).
  */
 export async function requireAdminAccess(
-  _request?: NextRequest
+  request?: NextRequest
 ): Promise<AuthenticatedAdminUser> {
+  void request;
   const user = await getCurrentUser();
 
   if (!user) {
@@ -46,8 +47,9 @@ export async function requireAdminAccess(
  * Used for Day End closing reports, patient reports, and hospital operational expenses.
  */
 export async function requireDayEndOrExpenseAccess(
-  _request?: NextRequest
+  request?: NextRequest
 ): Promise<AuthenticatedAdminUser> {
+  void request;
   const user = await getCurrentUser();
 
   if (!user) {

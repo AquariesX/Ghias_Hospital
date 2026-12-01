@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { Printer, ArrowLeft } from "lucide-react";
 import DischargeDocumentView, {
@@ -14,6 +14,7 @@ interface DischargePrintClientProps {
 export default function DischargePrintClient({ data: initialData }: DischargePrintClientProps) {
   const [data, setData] = useState<DischargeDocumentData>(initialData);
   const [hasLoggedPrint, setHasLoggedPrint] = useState(false);
+  const [, startTransition] = useTransition();
 
   // Check if preview session storage has freshly edited fields
   useEffect(() => {
@@ -21,39 +22,28 @@ export default function DischargePrintClient({ data: initialData }: DischargePri
       const stored = sessionStorage.getItem(`ghias_discharge_fields_${initialData.admission.id}`);
       if (stored) {
         const parsed = JSON.parse(stored);
-        setData((prev) => ({
-          ...prev,
-          admission: {
-            ...prev.admission,
-            ...parsed.admission,
-          },
-          medications: parsed.medications || prev.medications,
-        }));
+        startTransition(() => {
+          setData((prev) => ({
+            ...prev,
+            admission: {
+              ...prev.admission,
+              ...parsed.admission,
+            },
+            medications: parsed.medications || prev.medications,
+          }));
+        });
       }
     } catch (e) {
       console.error("Error reading stored discharge fields:", e);
     }
-  }, [initialData.admission.id]);
+  }, [initialData.admission.id, startTransition]);
 
-  const handlePrint = async () => {
+  const handlePrint = () => {
     window.print();
-
+    // Print audit is recorded server-side during discharge workflows.
+    // There is no public POST /api/audit-logs endpoint — avoid a broken client call.
     if (!hasLoggedPrint) {
       setHasLoggedPrint(true);
-      try {
-        await fetch(`/api/audit-logs`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "PRINT_DISCHARGE_DOCUMENT",
-            entity: "Admission",
-            entityId: data.admission.id,
-            details: `Printed discharge form for patient ${data.patient.fullName} (${data.patient.mrNumber}).`,
-          }),
-        });
-      } catch (err) {
-        // Non-blocking
-      }
     }
   };
 

@@ -7,9 +7,7 @@ import {
   Filter,
   RefreshCw,
   Clock,
-  User,
   HeartPulse,
-  Stethoscope,
   ChevronRight,
   AlertCircle,
   BedDouble,
@@ -86,15 +84,17 @@ export default function OpdQueueClient() {
       }
 
       setQueueItems(data.data || []);
-    } catch (err: any) {
-      setError(err.message || "Failed to load queue");
+    } catch (err: unknown) {
+      setError((err instanceof Error ? err.message : undefined) || "Failed to load queue");
     } finally {
       setLoading(false);
     }
   }, [statusFilter, searchQuery]);
 
   useEffect(() => {
-    fetchQueue();
+    queueMicrotask(() => {
+      void fetchQueue();
+    });
   }, [fetchQueue]);
 
   return (

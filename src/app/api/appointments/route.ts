@@ -8,42 +8,96 @@ import {
 import { generateNextAppointmentNumber } from "@/lib/appointment-number";
 import { generateNextPatientNumber, generateNextMRNumber } from "@/lib/patient-number";
 import { createAuditLog } from "@/lib/audit";
+import { ensureDefaultOpdDepartment } from "@/lib/department-defaults";
+import { isUuid } from "@/lib/id";
+import { isValidPakistaniMobile, PAKISTANI_PHONE_HINT } from "@/lib/phone";
 import {
   AppointmentType,
   AppointmentStatus,
   EmergencyPriority,
 } from "@prisma/client";
 
+/** Empty strings → null so optional fields do not fail validation. */
+function emptyToNull(value: unknown): unknown {
+  if (typeof value === "string" && value.trim() === "") return null;
+  return value;
+}
+
+const optionalUuid = z.preprocess(
+  (val) => {
+    const normalized = emptyToNull(val);
+    if (normalized == null) return null;
+    if (typeof normalized === "string" && !isUuid(normalized)) return null;
+    return normalized;
+  },
+  z.string().uuid("Invalid identifier").optional().nullable()
+);
+
 const createAppointmentSchema = z.object({
-  mrNumber: z.string().max(100).optional().nullable(),
-  patientId: z.string().uuid("Invalid patient identifier").optional().nullable(),
-  patientName: z.string().min(1, "Patient name is required").optional().nullable(),
-  patientPhone: z.string().min(3, "Phone number is required").optional().nullable(),
-  age: z.union([z.string(), z.number()]).optional().nullable(),
-  gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional().nullable(),
-  address: z.string().max(255).optional().nullable(),
-  relationType: z.string().max(50).optional().nullable(),
-  relatedPersonName: z.string().max(100).optional().nullable(),
-  doctorId: z.string().uuid("Invalid doctor identifier"),
-  departmentId: z.string().uuid("Invalid department identifier").optional().nullable(),
+  mrNumber: z.preprocess(emptyToNull, z.string().max(100).optional().nullable()),
+  patientId: optionalUuid,
+  patientName: z.preprocess(
+    emptyToNull,
+    z.string().min(1, "Patient name is required").max(150).optional().nullable()
+  ),
+  patientPhone: z.preprocess(
+    emptyToNull,
+    z.string().min(3, "Phone number is required").max(25).optional().nullable()
+  ),
+  age: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
+  gender: z.preprocess(
+    emptyToNull,
+    z.enum(["MALE", "FEMALE", "OTHER"], { message: "Please select a valid gender" }).optional().nullable()
+  ),
+  address: z.preprocess(emptyToNull, z.string().max(255).optional().nullable()),
+  relationType: z.preprocess(emptyToNull, z.string().max(50).optional().nullable()),
+  relatedPersonName: z.preprocess(emptyToNull, z.string().max(100).optional().nullable()),
+  doctorId: z.string().uuid("Please select a valid doctor"),
+  // Non-UUID placeholders (e.g. legacy UI sentinel values) are coerced to null
+  departmentId: optionalUuid,
   appointmentType: z.nativeEnum(AppointmentType).default(AppointmentType.REGULAR),
-  appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format (YYYY-MM-DD)").optional(),
+  appointmentDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Please select a valid appointment date (YYYY-MM-DD)")
+    .optional(),
   appointmentTime: z.string().optional(),
-  reason: z.string().max(500).optional().nullable(),
-  fee: z.union([z.string(), z.number()]).optional().nullable(),
-  customFee: z.union([z.string(), z.number()]).optional().nullable(),
-  serviceCategory: z.string().optional().nullable(),
-  testName: z.string().max(255).optional().nullable(),
-  notes: z.string().max(1000).optional().nullable(),
+  reason: z.preprocess(emptyToNull, z.string().max(500).optional().nullable()),
+  fee: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
+  customFee: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
+  serviceCategory: z.preprocess(emptyToNull, z.string().optional().nullable()),
+  testName: z.preprocess(emptyToNull, z.string().max(255).optional().nullable()),
+  notes: z.preprocess(emptyToNull, z.string().max(1000).optional().nullable()),
   isEmergency: z.boolean().optional().default(false),
   emergencyPriority: z.nativeEnum(EmergencyPriority).optional().nullable(),
-  emergencyReason: z.string().max(500).optional().nullable(),
+  emergencyReason: z.preprocess(emptyToNull, z.string().max(500).optional().nullable()),
   immediateAttentionRequired: z.boolean().optional().default(false),
   status: z.nativeEnum(AppointmentStatus).optional(),
 }).refine((data) => data.mrNumber || data.patientId || (data.patientName && data.patientPhone), {
-  message: "Patient MR Number, existing patient selection, or Patient Name & Phone Number is required",
+  message: "Patient name and phone number are required for new walk-in registration",
   path: ["patientName"],
 });
+
+function firstValidationMessage(
+  fieldErrors: Record<string, string[] | undefined>,
+  formErrors: string[] = []
+): string {
+  if (formErrors.length > 0) return formErrors[0];
+  for (const messages of Object.values(fieldErrors)) {
+    if (messages && messages.length > 0) return messages[0];
+  }
+  return "Validation failed. Please check the highlighted fields.";
+}
+
+function karachiDateString(offsetDays = 0): string {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const base = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
+  return formatter.format(base); // YYYY-MM-DD
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -190,18 +244,50 @@ export async function POST(request: NextRequest) {
     const user = await requireAppointmentManage(request);
     const body = await request.json();
 
+    if (process.env.NODE_ENV === "development") {
+      console.info("[appointments.POST] booking payload keys:", Object.keys(body || {}));
+    }
+
     const parseResult = createAppointmentSchema.safeParse(body);
     if (!parseResult.success) {
+      const flattened = parseResult.error.flatten();
+      if (process.env.NODE_ENV === "development") {
+        console.warn("[appointments.POST] validation errors:", flattened);
+      }
       return NextResponse.json(
         {
-          error: "Validation failed",
-          details: parseResult.error.flatten().fieldErrors,
+          error: firstValidationMessage(flattened.fieldErrors, flattened.formErrors),
+          details: flattened.fieldErrors,
+          formErrors: flattened.formErrors,
         },
         { status: 400 }
       );
     }
 
     const data = parseResult.data;
+
+    if (data.patientPhone && !isValidPakistaniMobile(data.patientPhone)) {
+      return NextResponse.json(
+        {
+          error: PAKISTANI_PHONE_HINT,
+          details: { patientPhone: [PAKISTANI_PHONE_HINT] },
+        },
+        { status: 400 }
+      );
+    }
+
+    if (data.fee != null && data.fee !== "") {
+      const feeNum = Number(data.fee);
+      if (isNaN(feeNum) || feeNum < 0) {
+        return NextResponse.json(
+          {
+            error: "Consultation fee must be a valid non-negative number",
+            details: { fee: ["Consultation fee must be a valid non-negative number"] },
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     // 1. Resolve Patient: prioritize MR number, existing patientId, or phone
     let patient: {
@@ -331,7 +417,7 @@ export async function POST(request: NextRequest) {
 
     // Update patient record if additional demographics provided during booking
     if (patientAddress || patientRelationType || patientRelatedPersonName || data.gender || (data.age != null && data.age !== "")) {
-      const updateData: Record<string, any> = {};
+      const updateData: Record<string, string | Date> = {};
       if (patientAddress) updateData.address = patientAddress;
       if (patientRelationType) updateData.relationType = patientRelationType;
       if (patientRelatedPersonName) updateData.relatedPersonName = patientRelatedPersonName;
@@ -371,19 +457,37 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Resolve Department (from data or doctor's assigned department, with active fallback)
-    let targetDeptId = data.departmentId || doctor.departmentId;
-    if (!targetDeptId) {
-      const fallbackDept = await prisma.department.findFirst({
-        where: { status: "ACTIVE" },
-        orderBy: { createdAt: "asc" },
-        select: { id: true },
+    // 3. Resolve Department (payload → doctor → ensure default OPD exists)
+    let targetDeptId =
+      (data.departmentId && isUuid(data.departmentId) ? data.departmentId : null) ||
+      doctor.departmentId ||
+      null;
+
+    if (targetDeptId) {
+      const existingDept = await prisma.department.findUnique({
+        where: { id: targetDeptId },
+        select: { id: true, status: true },
       });
-      targetDeptId = fallbackDept?.id || null;
+      if (!existingDept || existingDept.status !== "ACTIVE") {
+        targetDeptId = null;
+      }
     }
 
     if (!targetDeptId) {
-      return NextResponse.json({ error: "No active clinical department available for appointment" }, { status: 400 });
+      const defaultDept = await ensureDefaultOpdDepartment();
+      targetDeptId = defaultDept.id;
+
+      // Link doctor to the default department when they were created without one
+      if (!doctor.departmentId) {
+        await prisma.doctor
+          .update({
+            where: { id: doctor.id },
+            data: { departmentId: defaultDept.id },
+          })
+          .catch((err) =>
+            console.error("Failed to backfill doctor department during booking:", err)
+          );
+      }
     }
 
     const department = await prisma.department.findUnique({
@@ -392,15 +496,18 @@ export async function POST(request: NextRequest) {
     });
 
     if (!department || department.status !== "ACTIVE") {
-      return NextResponse.json({ error: "Department is inactive or not found" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Department is inactive or not found. Please create an OPD department in Admin." },
+        { status: 400 }
+      );
     }
 
     // 4. Default Date, Time, and Reason (Time is automatically set to creation timestamp)
-    const dateStr = data.appointmentDate || new Date().toISOString().split("T")[0];
+    const dateStr = data.appointmentDate || karachiDateString(0);
     const appointmentDate = new Date(`${dateStr}T00:00:00.000Z`);
 
-    const now = new Date();
-    const automaticTime = now.toLocaleTimeString("en-US", {
+    const automaticTime = new Date().toLocaleTimeString("en-US", {
+      timeZone: "Asia/Karachi",
       hour: "2-digit",
       minute: "2-digit",
       hour12: true,
@@ -433,8 +540,8 @@ export async function POST(request: NextRequest) {
       ? data.emergencyReason || appointmentReason
       : null;
 
-    // Determine initial status: if today, defaults to WAITING (ready in queue); else SCHEDULED
-    const todayStr = new Date().toISOString().split("T")[0];
+    // Determine initial status: if today (Asia/Karachi), defaults to WAITING; else SCHEDULED
+    const todayStr = karachiDateString(0);
     const isToday = dateStr === todayStr;
     const initialStatus = data.status || (isToday ? AppointmentStatus.WAITING : AppointmentStatus.SCHEDULED);
 

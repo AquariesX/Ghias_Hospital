@@ -2,11 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import {
   User,
-  BedDouble,
-  Stethoscope,
   CheckCircle2,
   AlertCircle,
   Plus,
@@ -15,10 +12,8 @@ import {
   FileText,
   Eye,
   Save,
-  ArrowRight,
   ShieldCheck,
   Calendar,
-  Clock,
   Pill,
 } from "lucide-react";
 import DischargeDocumentView, {
@@ -95,11 +90,19 @@ interface DischargeFormClientProps {
   userRole: string;
 }
 
+type DischargeConditionValue = "Satisfactory" | "Fair" | "Poor";
+
+function parseDischargeCondition(value: string | null | undefined): DischargeConditionValue {
+  if (value === "Satisfactory" || value === "Fair" || value === "Poor") {
+    return value;
+  }
+  return "Satisfactory";
+}
+
 export default function DischargeFormClient({
   patient,
   admission,
   doctors,
-  userRole,
 }: DischargeFormClientProps) {
   const router = useRouter();
 
@@ -170,8 +173,8 @@ export default function DischargeFormClient({
     admission.dischargeAdvisedByDoctor !== false
   );
   const [isLama, setIsLama] = useState(admission.isLama || false);
-  const [dischargeCondition, setDischargeCondition] = useState<"Satisfactory" | "Fair" | "Poor">(
-    (admission.dischargeCondition as any) || "Satisfactory"
+  const [dischargeCondition, setDischargeCondition] = useState<DischargeConditionValue>(
+    parseDischargeCondition(admission.dischargeCondition)
   );
   const [dischargeDate, setDischargeDate] = useState(
     new Date().toISOString().split("T")[0]
@@ -380,7 +383,7 @@ export default function DischargeFormClient({
             medications: payload.medications,
           })
         );
-      } catch (e) {
+      } catch {
         // ignore
       }
 
@@ -392,8 +395,8 @@ export default function DischargeFormClient({
       }
 
       router.refresh();
-    } catch (err: any) {
-      setErrorMessage(err.message || "An unexpected error occurred.");
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : undefined) || "An unexpected error occurred.");
     } finally {
       setIsSubmitting(false);
     }
@@ -440,9 +443,9 @@ export default function DischargeFormClient({
         setCompletedDischarge(true);
         setSuccessMessage("Discharge generated! Patient admission status set to DISCHARGED.");
         router.refresh();
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Discharge finalize error:", err);
-        setErrorMessage(err.message || "Failed to set status to Discharged.");
+        setErrorMessage((err instanceof Error ? err.message : undefined) || "Failed to set status to Discharged.");
         setIsSubmitting(false);
         return;
       } finally {
@@ -475,7 +478,9 @@ export default function DischargeFormClient({
           medications: medications.filter((m) => m.medicineName.trim().length > 0),
         })
       );
-    } catch (e) {}
+    } catch {
+      // sessionStorage may be unavailable
+    }
 
     window.open(`/reception/discharge/${admission.id}/print`, "_blank");
   };

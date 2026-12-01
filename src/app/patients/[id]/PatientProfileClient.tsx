@@ -296,8 +296,8 @@ export default function PatientProfileClient({
       }
       router.push("/patients");
       router.refresh();
-    } catch (err: any) {
-      setDeleteError(err.message || "Failed to delete patient");
+    } catch (err: unknown) {
+      setDeleteError((err instanceof Error ? err.message : undefined) || "Failed to delete patient");
       setIsDeleting(false);
     }
   };

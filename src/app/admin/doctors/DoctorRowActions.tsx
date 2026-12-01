@@ -32,8 +32,8 @@ export default function DoctorRowActions({
       }
       setIsConfirmOpen(false);
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || "Failed to delete doctor");
+    } catch (err: unknown) {
+      setError((err instanceof Error ? err.message : undefined) || "Failed to delete doctor");
     } finally {
       setIsDeleting(false);
     }

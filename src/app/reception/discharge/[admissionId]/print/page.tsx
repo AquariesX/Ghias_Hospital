@@ -2,7 +2,10 @@ import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import DischargePrintClient from "./DischargePrintClient";
-import { DischargeDocumentData } from "@/components/discharge/DischargeDocumentView";
+import {
+  DischargeDocumentData,
+  DischargeMedicationItem,
+} from "@/components/discharge/DischargeDocumentView";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -52,7 +55,7 @@ export default async function DischargePrintPage({ params }: PrintPageProps) {
   }
 
   // Parse discharge medications
-  let medications: any[] = [];
+  let medications: DischargeMedicationItem[] = [];
   if (admission.dischargeMedications) {
     try {
       const parsed = JSON.parse(admission.dischargeMedications);

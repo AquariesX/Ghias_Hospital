@@ -2,10 +2,10 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { UserRole, UserStatus } from "@prisma/client";
 import prisma from "./prisma";
+import { getJwtSecretKey } from "./jwt-secret";
 
 export const COOKIE_NAME = process.env.COOKIE_NAME || "gias_auth_token";
-const JWT_SECRET = process.env.JWT_SECRET || "gias_hospital_super_secret_jwt_key_2026_phase1_secure";
-const SECRET_KEY = new TextEncoder().encode(JWT_SECRET);
+const SECRET_KEY = getJwtSecretKey();
 
 export interface AuthSessionPayload {
   sub: string; // User ID

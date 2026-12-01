@@ -116,7 +116,7 @@ export async function GET(request: NextRequest) {
       success: true,
       data: triages,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in GET /api/staff/emergency/queue:", error);
     return NextResponse.json(
       { error: "Failed to retrieve Emergency nursing queue" },

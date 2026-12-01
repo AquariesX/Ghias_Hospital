@@ -77,8 +77,8 @@ export default function DeathCertificatePrintClient({ certificateId }: { certifi
         };
 
         setData(docData);
-      } catch (e: any) {
-        setError(e.message || "Failed to load death certificate");
+      } catch (e: unknown) {
+        setError((e instanceof Error ? e.message : undefined) || "Failed to load death certificate");
       } finally {
         setLoading(false);
       }

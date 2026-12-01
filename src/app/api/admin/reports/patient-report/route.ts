@@ -6,6 +6,12 @@ import { Gender, PatientStatus, AdmissionStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
+const isPatientStatus = (value: string): value is PatientStatus =>
+  (Object.values(PatientStatus) as string[]).includes(value);
+
+const isGender = (value: string): value is Gender =>
+  (Object.values(Gender) as string[]).includes(value);
+
 export async function GET(request: NextRequest) {
   try {
     const admin = await requireDayEndOrExpenseAccess(request);
@@ -31,12 +37,12 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    if (status && Object.values(PatientStatus).includes(status as any)) {
-      where.status = status as PatientStatus;
+    if (status && isPatientStatus(status)) {
+      where.status = status;
     }
 
-    if (gender && Object.values(Gender).includes(gender as any)) {
-      where.gender = gender as Gender;
+    if (gender && isGender(gender)) {
+      where.gender = gender;
     }
 
     if (search) {
@@ -52,8 +58,9 @@ export async function GET(request: NextRequest) {
     }
 
     if (doctorId) {
+      const existingOr = Array.isArray(where.OR) ? where.OR : [];
       where.OR = [
-        ...(where.OR as any[] || []),
+        ...existingOr,
         { appointments: { some: { doctorId } } },
         { admissions: { some: { doctorId } } },
       ];

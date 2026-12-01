@@ -76,7 +76,7 @@ export async function GET(
         emergencyTriages,
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in GET /api/staff/patients/[id]/medications:", error);
     return NextResponse.json({ error: "Failed to fetch medications" }, { status: 500 });
   }
@@ -216,10 +216,10 @@ export async function POST(
       },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in POST /api/staff/patients/[id]/medications:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to record medication" },
+      { error: (error instanceof Error ? error.message : undefined) || "Failed to record medication" },
       { status: 500 }
     );
   }

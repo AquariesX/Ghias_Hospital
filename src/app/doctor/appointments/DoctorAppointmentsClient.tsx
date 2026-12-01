@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,8 +12,6 @@ import {
   Stethoscope,
   CheckCircle2,
   ExternalLink,
-  User,
-  Filter,
 } from "lucide-react";
 
 interface PatientSummary {
@@ -65,12 +63,17 @@ export default function DoctorAppointmentsClient({ doctor }: Props) {
   const [loading, setLoading] = useState<boolean>(true);
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
 
-  const fetchAppointments = async () => {
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  });
+
+  const fetchAppointments = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
       params.set("tab", activeTab);
-      if (search.trim()) params.set("search", search.trim());
+      if (searchRef.current.trim()) params.set("search", searchRef.current.trim());
 
       const res = await fetch(`/api/doctor/appointments?${params.toString()}`);
       if (res.ok) {
@@ -82,11 +85,13 @@ export default function DoctorAppointmentsClient({ doctor }: Props) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeTab]);
 
   useEffect(() => {
-    fetchAppointments();
-  }, [activeTab]);
+    queueMicrotask(() => {
+      void fetchAppointments();
+    });
+  }, [fetchAppointments]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();

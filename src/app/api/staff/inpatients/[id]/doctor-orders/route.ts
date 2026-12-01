@@ -102,10 +102,10 @@ export async function GET(
       success: true,
       data: prescriptions,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in GET /api/staff/inpatients/[id]/doctor-orders:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to retrieve doctor orders" },
+      { error: (error instanceof Error ? error.message : undefined) || "Failed to retrieve doctor orders" },
       { status: 500 }
     );
   }
@@ -337,10 +337,10 @@ export async function POST(
       },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in POST /api/staff/inpatients/[id]/doctor-orders:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to record doctor order" },
+      { error: (error instanceof Error ? error.message : undefined) || "Failed to record doctor order" },
       { status: 500 }
     );
   }

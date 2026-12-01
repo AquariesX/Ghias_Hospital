@@ -156,17 +156,6 @@ export async function POST(
     // Store structured JSON array of medications in dischargeMedications
     const medicationsJson = JSON.stringify(data.medications);
 
-    // Format discharge medications text for human-readable fallback
-    const medicationsSummary =
-      data.medications.length > 0
-        ? data.medications
-            .map(
-              (m, idx) =>
-                `${idx + 1}. ${m.medicineName} (${m.dosage || "-"}) - ${m.frequency || "-"}, ${m.route || "Oral"}${m.timing ? ` [${m.timing}]` : ""}, ${m.duration || "-"}${m.instructions ? ` (${m.instructions})` : ""}`
-            )
-            .join("\n")
-        : "None prescribed at discharge.";
-
     // Execute atomic Prisma transaction
     const result = await prisma.$transaction(async (tx) => {
       if (data.isDraft) {
@@ -444,7 +433,7 @@ export async function GET(
     }
 
     // Try parsing dischargeMedications as JSON array if possible
-    let parsedMedications: any[] = [];
+    let parsedMedications: Array<Record<string, unknown>> = [];
     if (admission.dischargeMedications) {
       try {
         const json = JSON.parse(admission.dischargeMedications);

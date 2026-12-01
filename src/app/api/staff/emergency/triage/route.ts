@@ -369,10 +369,10 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in POST /api/staff/emergency/triage:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to record emergency triage" },
+      { error: (error instanceof Error ? error.message : undefined) || "Failed to record emergency triage" },
       { status: 500 }
     );
   }

@@ -8,21 +8,13 @@ import {
   BedDouble,
   Search,
   Plus,
-  ArrowRight,
   User,
-  Filter,
-  RefreshCw,
   FileCheck2,
   Stethoscope,
-  Clock,
-  ExternalLink,
   ChevronLeft,
   ChevronRight,
-  AlertCircle,
 } from "lucide-react";
 import StatusBadge from "@/components/ui/StatusBadge";
-import EmptyState from "@/components/ui/EmptyState";
-import PageHeader from "@/components/ui/PageHeader";
 
 interface AppointmentPatientItem {
   id: string;

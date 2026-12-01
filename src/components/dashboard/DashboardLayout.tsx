@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { getRoleDisplayName } from "@/lib/rbac";
 
@@ -23,7 +23,6 @@ interface DashboardLayoutProps {
 }
 
 export default function DashboardLayout({ user, children }: DashboardLayoutProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -39,7 +38,7 @@ export default function DashboardLayout({ user, children }: DashboardLayoutProps
       console.error("Logout error:", error);
     } finally {
       // Force hard redirect to login to clear all in-memory client state
-      window.location.href = "/login";
+      window.location.href = new URL("/login", window.location.origin).toString();
     }
   };
 

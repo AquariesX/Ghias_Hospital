@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useTransition, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   DollarSign,
@@ -10,13 +10,8 @@ import {
   Search,
   Filter,
   RefreshCw,
-  Plus,
   Printer,
   FileText,
-  Calendar,
-  Building2,
-  Stethoscope,
-  ArrowUpDown,
   CheckCircle2,
   Receipt,
   RotateCcw,
@@ -68,7 +63,14 @@ interface Pagination {
   totalPages: number;
 }
 
+interface DeptMeta {
+  id: string;
+  name: string;
+  doctors?: Array<{ id: string; firstName: string; lastName: string }>;
+}
+
 export default function BillingClient() {
+  const [, startTransition] = useTransition();
   const [summary, setSummary] = useState<FinancialSummary>({
     totalRevenue: 0,
     totalExpenses: 0,
@@ -102,6 +104,18 @@ export default function BillingClient() {
   const [doctorsList, setDoctorsList] = useState<Array<{ id: string; name: string }>>([]);
   const [departmentsList, setDepartmentsList] = useState<Array<{ id: string; name: string }>>([]);
 
+  const billingFiltersRef = useRef({
+    pagination,
+    dateFrom,
+    dateTo,
+    search,
+    doctorId,
+    departmentId,
+  });
+  useEffect(() => {
+    billingFiltersRef.current = { pagination, dateFrom, dateTo, search, doctorId, departmentId };
+  });
+
   // Load doctors & departments for filter dropdowns
   useEffect(() => {
     async function loadMeta() {
@@ -110,7 +124,7 @@ export default function BillingClient() {
         if (res.ok) {
           const data = await res.json();
           const depts = data.departments || [];
-          setDepartmentsList(depts.map((d: any) => ({ id: d.id, name: d.name })));
+          setDepartmentsList((depts as DeptMeta[]).map((d) => ({ id: d.id, name: d.name })));
 
           const docs: Array<{ id: string; name: string }> = [];
           for (const d of depts) {
@@ -129,22 +143,25 @@ export default function BillingClient() {
     loadMeta();
   }, []);
 
-  const fetchBillingData = async (pageNumber: number = 1) => {
+  const fetchBillingData = useCallback(async (pageNumber: number = 1) => {
+    const { pagination: pageState, dateFrom: from, dateTo: to, search: query, doctorId: docId, departmentId: deptId } =
+      billingFiltersRef.current;
+
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
       const params = new URLSearchParams({
         page: String(pageNumber),
-        pageSize: String(pagination.pageSize),
+        pageSize: String(pageState.pageSize),
         feeType,
       });
 
-      if (dateFrom) params.set("dateFrom", dateFrom);
-      if (dateTo) params.set("dateTo", dateTo);
-      if (search.trim()) params.set("search", search.trim());
-      if (doctorId) params.set("doctorId", doctorId);
-      if (departmentId) params.set("departmentId", departmentId);
+      if (from) params.set("dateFrom", from);
+      if (to) params.set("dateTo", to);
+      if (query.trim()) params.set("search", query.trim());
+      if (docId) params.set("doctorId", docId);
+      if (deptId) params.set("departmentId", deptId);
 
       const res = await fetch(`/api/admin/billing?${params.toString()}`);
       if (!res.ok) {
@@ -156,16 +173,18 @@ export default function BillingClient() {
       setSummary(data.financialSummary);
       setRecords(data.records || []);
       setPagination(data.pagination);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Network error loading billing information");
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : undefined) || "Network error loading billing information");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [feeType]);
 
   useEffect(() => {
-    fetchBillingData(1);
-  }, [feeType]);
+    startTransition(() => {
+      void fetchBillingData(1);
+    });
+  }, [fetchBillingData, startTransition]);
 
   const handleApplyFilters = (e: React.FormEvent) => {
     e.preventDefault();

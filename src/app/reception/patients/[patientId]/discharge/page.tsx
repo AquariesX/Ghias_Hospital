@@ -5,7 +5,7 @@ import prisma from "@/lib/prisma";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import DischargeFormClient from "./DischargeFormClient";
 import Link from "next/link";
-import { ArrowLeft, AlertCircle, CheckCircle2, BedDouble } from "lucide-react";
+import { ArrowLeft, AlertCircle, BedDouble } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 

@@ -34,8 +34,8 @@ export default function DepartmentRowActions({
       }
       setIsConfirmOpen(false);
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || "Failed to delete department");
+    } catch (err: unknown) {
+      setError((err instanceof Error ? err.message : undefined) || "Failed to delete department");
     } finally {
       setIsDeleting(false);
     }

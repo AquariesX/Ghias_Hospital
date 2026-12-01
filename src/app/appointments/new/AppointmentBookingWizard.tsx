@@ -27,8 +27,31 @@ import {
   RefreshCw,
 } from "lucide-react";
 import AppointmentPrintSlip, { AppointmentSlipData } from "@/components/appointments/AppointmentPrintSlip";
+import FieldError from "@/components/ui/FieldError";
+import { isValidPakistaniMobile, PAKISTANI_PHONE_HINT } from "@/lib/phone";
+import { ageYearsFromDateOfBirth, isUuid } from "@/lib/id";
 
 export type ServiceCategory = "OPD" | "ULTRASOUND" | "XRAY" | "LAB_TEST";
+
+function karachiDateString(offsetDays = 0): string {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const base = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
+  return formatter.format(base);
+}
+
+function resolveDepartmentId(doc: {
+  departmentId?: string | null;
+  department?: { id?: string | null; name?: string | null } | null;
+}): string | undefined {
+  if (doc.departmentId && isUuid(doc.departmentId)) return doc.departmentId;
+  if (doc.department?.id && isUuid(doc.department.id)) return doc.department.id;
+  return undefined;
+}
 
 const DIAGNOSTIC_PRESETS: Record<"ULTRASOUND" | "XRAY" | "LAB_TEST", Array<{ name: string; fee: number }>> = {
   ULTRASOUND: [
@@ -84,6 +107,8 @@ interface Doctor {
   designationEnglish?: string | null;
   availability: string;
   status: string;
+  departmentId?: string | null;
+  department?: { id?: string | null; name?: string | null; code?: string | null } | null;
 }
 
 interface Department {
@@ -150,10 +175,10 @@ export default function AppointmentBookingWizard({
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>("");
   const [isLoadingDepts, setIsLoadingDepts] = useState(initialDepartments.length === 0);
 
-  // Schedule & Optional notes
-  const [appointmentDate, setAppointmentDate] = useState<string>(
-    new Date().toISOString().split("T")[0]
-  );
+  // Schedule & Optional notes (Asia/Karachi calendar date)
+  const [todayStr] = useState(() => karachiDateString(0));
+  const [tomorrowStr] = useState(() => karachiDateString(1));
+  const [appointmentDate, setAppointmentDate] = useState<string>(() => karachiDateString(0));
   const [appointmentType, setAppointmentType] = useState<"REGULAR" | "FOLLOW_UP" | "EMERGENCY">("REGULAR");
   const [reason, setReason] = useState<string>("");
 
@@ -165,6 +190,7 @@ export default function AppointmentBookingWizard({
   // Submission & Success
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [successData, setSuccessData] = useState<SuccessData | null>(null);
 
   // Robust Department & Doctor loader with fallback
@@ -203,7 +229,9 @@ export default function AppointmentBookingWizard({
   // Load Departments & Doctors if not preloaded or on refresh
   useEffect(() => {
     if (initialDepartments.length === 0 && initialDoctors.length === 0) {
-      fetchDoctorsAndDepts();
+      queueMicrotask(() => {
+        void fetchDoctorsAndDepts();
+      });
     }
   }, [initialDepartments.length, initialDoctors.length, fetchDoctorsAndDepts]);
 
@@ -223,9 +251,8 @@ export default function AppointmentBookingWizard({
             setSelectedPatientMR(mr);
             setPatientMR(mr);
             if (data.patient.dateOfBirth) {
-              const diffMs = Date.now() - new Date(data.patient.dateOfBirth).getTime();
-              const a = Math.floor(diffMs / (1000 * 60 * 60 * 24 * 365.25));
-              if (!isNaN(a) && a >= 0) setPatientAge(String(a));
+              const a = ageYearsFromDateOfBirth(data.patient.dateOfBirth);
+              if (a !== null) setPatientAge(String(a));
             }
             if (data.patient.gender) setPatientGender(data.patient.gender);
             if (data.patient.address) setPatientAddress(data.patient.address);
@@ -241,20 +268,21 @@ export default function AppointmentBookingWizard({
     loadPatient();
   }, [preselectedPatientId]);
 
-  // Flattened list of active doctors with department info
+  // Flattened list of active doctors with department info (UUID departmentId only)
   const allDoctors = useMemo(() => {
-    const list: Array<Doctor & { departmentName: string; departmentId: string }> = [];
+    const list: Array<Doctor & { departmentName: string; departmentId?: string }> = [];
     const seenIds = new Set<string>();
 
     for (const dept of departments) {
       if (!dept.doctors) continue;
+      const deptId = isUuid(dept.id) ? dept.id : undefined;
       for (const doc of dept.doctors) {
         if (!seenIds.has(doc.id)) {
           seenIds.add(doc.id);
           list.push({
             ...doc,
             departmentName: dept.name,
-            departmentId: dept.id,
+            departmentId: deptId || resolveDepartmentId(doc),
           });
         }
       }
@@ -263,10 +291,11 @@ export default function AppointmentBookingWizard({
     for (const doc of directDoctors) {
       if (!seenIds.has(doc.id)) {
         seenIds.add(doc.id);
+        const deptId = resolveDepartmentId(doc);
         list.push({
           ...doc,
-          departmentName: "OPD / General Consultation",
-          departmentId: "general-opd",
+          departmentName: doc.department?.name || "OPD / General Consultation",
+          departmentId: deptId,
         });
       }
     }
@@ -277,7 +306,7 @@ export default function AppointmentBookingWizard({
   // Auto-select first doctor if none currently selected
   useEffect(() => {
     if (!selectedDoctorId && allDoctors.length > 0) {
-      setSelectedDoctorId(allDoctors[0].id);
+      queueMicrotask(() => setSelectedDoctorId(allDoctors[0].id));
     }
   }, [allDoctors, selectedDoctorId]);
 
@@ -302,7 +331,7 @@ export default function AppointmentBookingWizard({
   // Sync doctorFeeInput whenever selected doctor or appointment type changes
   useEffect(() => {
     if (serviceCategory === "OPD") {
-      setDoctorFeeInput(String(doctorFees.active));
+      queueMicrotask(() => setDoctorFeeInput(String(doctorFees.active)));
     }
   }, [doctorFees.active, serviceCategory]);
 
@@ -325,8 +354,10 @@ export default function AppointmentBookingWizard({
   useEffect(() => {
     const query = patientName.trim();
     if (selectedPatientId || query.length < 2) {
-      setPatientMatches([]);
-      setShowPatientDropdown(false);
+      queueMicrotask(() => {
+        setPatientMatches([]);
+        setShowPatientDropdown(false);
+      });
       return;
     }
 
@@ -359,12 +390,11 @@ export default function AppointmentBookingWizard({
     setSelectedPatientMR(mr);
     setPatientMR(mr);
     if (p.dateOfBirth) {
-      const diffMs = Date.now() - new Date(p.dateOfBirth).getTime();
-      const a = Math.floor(diffMs / (1000 * 60 * 60 * 24 * 365.25));
-      if (!isNaN(a) && a >= 0) setPatientAge(String(a));
+      const a = ageYearsFromDateOfBirth(p.dateOfBirth);
+      if (a !== null) setPatientAge(String(a));
     }
-    if (p.gender && (p.gender === "MALE" || p.gender === "FEMALE" || p.gender === "OTHER")) {
-      setPatientGender(p.gender as any);
+    if (p.gender === "MALE" || p.gender === "FEMALE" || p.gender === "OTHER") {
+      setPatientGender(p.gender);
     }
     if (p.address) setPatientAddress(p.address);
     if (p.relationType) setPatientRelationType(p.relationType);
@@ -414,12 +444,11 @@ export default function AppointmentBookingWizard({
           setSelectedPatientMR(cleanMR);
           setPatientMR(cleanMR);
           if (match.dateOfBirth) {
-            const diffMs = Date.now() - new Date(match.dateOfBirth).getTime();
-            const a = Math.floor(diffMs / (1000 * 60 * 60 * 24 * 365.25));
-            if (!isNaN(a) && a >= 0) setPatientAge(String(a));
+            const a = ageYearsFromDateOfBirth(match.dateOfBirth);
+            if (a !== null) setPatientAge(String(a));
           }
-          if (match.gender && (match.gender === "MALE" || match.gender === "FEMALE" || match.gender === "OTHER")) {
-            setPatientGender(match.gender as any);
+          if (match.gender === "MALE" || match.gender === "FEMALE" || match.gender === "OTHER") {
+            setPatientGender(match.gender);
           }
           if (match.address) setPatientAddress(match.address);
           if (match.relationType) setPatientRelationType(match.relationType);
@@ -472,38 +501,47 @@ export default function AppointmentBookingWizard({
   // Submit appointment / diagnostic token
   const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
+    const nextFieldErrors: Record<string, string[]> = {};
 
     if (!patientName.trim()) {
-      setSubmitError("Please enter the patient's name.");
-      return;
+      nextFieldErrors.patientName = ["Patient name is required."];
     }
 
     if (!patientPhone.trim()) {
-      setSubmitError("Please enter the patient's contact phone number.");
-      return;
+      nextFieldErrors.patientPhone = ["Please enter a valid phone number."];
+    } else if (!isValidPakistaniMobile(patientPhone)) {
+      nextFieldErrors.patientPhone = [PAKISTANI_PHONE_HINT];
     }
 
     const isDiag = serviceCategory !== "OPD";
 
     if (serviceCategory === "OPD" && !selectedDoctorId) {
-      setSubmitError("Please select an attending doctor for the OPD appointment.");
-      return;
+      nextFieldErrors.doctorId = ["Please select a doctor."];
     }
 
     const manualDocFee = doctorFeeInput.trim() !== "" && !isNaN(Number(doctorFeeInput)) ? Number(doctorFeeInput) : doctorFees.active;
 
     if (!isDiag && (isNaN(manualDocFee) || manualDocFee < 0)) {
-      setSubmitError("Please enter a valid consultation fee amount.");
-      return;
+      nextFieldErrors.fee = ["Consultation fee must be a valid non-negative number."];
     }
 
     if (isDiag && !testName.trim()) {
-      setSubmitError("Please enter or select a test/investigation name.");
-      return;
+      nextFieldErrors.testName = ["Please enter or select a test/investigation name."];
     }
 
     if (isDiag && (isNaN(Number(testFee)) || Number(testFee) < 0)) {
-      setSubmitError("Please enter a valid fee amount.");
+      nextFieldErrors.fee = ["Please enter a valid fee amount."];
+    }
+
+    if (!appointmentDate || !/^\d{4}-\d{2}-\d{2}$/.test(appointmentDate)) {
+      nextFieldErrors.appointmentDate = ["Please select a valid appointment date."];
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setSubmitError(Object.values(nextFieldErrors)[0][0]);
       return;
     }
 
@@ -512,14 +550,20 @@ export default function AppointmentBookingWizard({
     // Determine target doctor
     const effectiveDoctorId = selectedDoctorId || (allDoctors.length > 0 ? allDoctors[0].id : "");
     if (!effectiveDoctorId) {
+      setFieldErrors({ doctorId: ["No doctors are available in the system."] });
       setSubmitError("No doctors are available in the system.");
       return;
     }
 
     const chosenDoc = allDoctors.find((d) => d.id === effectiveDoctorId);
+    const safeDepartmentId =
+      chosenDoc?.departmentId && isUuid(chosenDoc.departmentId)
+        ? chosenDoc.departmentId
+        : undefined;
 
     setIsSubmitting(true);
     setSubmitError(null);
+    setFieldErrors({});
 
     try {
       const catLabel =
@@ -536,21 +580,21 @@ export default function AppointmentBookingWizard({
         : reason.trim() || "Doctor Consultation";
 
       const payload = {
-        mrNumber: patientMR.trim() || undefined,
-        patientId: selectedPatientId || undefined,
+        mrNumber: patientMR.trim() || null,
+        patientId: selectedPatientId || null,
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
-        age: patientAge.trim() || undefined,
+        age: patientAge.trim() || null,
         gender: patientGender,
-        address: patientAddress.trim() || undefined,
-        relationType: patientRelationType.trim() || undefined,
-        relatedPersonName: patientGuardianName.trim() || undefined,
+        address: patientAddress.trim() || null,
+        relationType: patientRelationType.trim() || null,
+        relatedPersonName: patientGuardianName.trim() || null,
         doctorId: effectiveDoctorId,
-        departmentId: chosenDoc?.departmentId,
+        departmentId: safeDepartmentId ?? null,
         appointmentDate,
         reason: finalReason,
         serviceCategory,
-        testName: isDiag ? testName.trim() : undefined,
+        testName: isDiag ? testName.trim() : null,
         fee: effectiveFeeNum,
         appointmentType: isDiag ? "REGULAR" : appointmentType,
         isEmergency: !isDiag && appointmentType === "EMERGENCY",
@@ -565,8 +609,10 @@ export default function AppointmentBookingWizard({
       const data = await res.json();
 
       if (!res.ok) {
-        setIsSubmitting(false);
+        const details = (data.details || {}) as Record<string, string[]>;
+        setFieldErrors(details);
         setSubmitError(data.error || "Failed to book appointment.");
+        setIsSubmitting(false);
         return;
       }
 
@@ -579,11 +625,9 @@ export default function AppointmentBookingWizard({
         tokenNumber: data.appointment.tokenNumber ?? data.queuePosition ?? 1,
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
-        patientAge: patientAge.trim() || (data.appointment.patient?.dateOfBirth ? (() => {
-          const diffMs = Date.now() - new Date(data.appointment.patient.dateOfBirth).getTime();
-          const a = Math.floor(diffMs / (1000 * 60 * 60 * 24 * 365.25));
-          return !isNaN(a) && a >= 0 ? a : null;
-        })() : null),
+        patientAge: patientAge.trim() || (data.appointment.patient?.dateOfBirth
+          ? ageYearsFromDateOfBirth(data.appointment.patient.dateOfBirth)
+          : null),
         patientGender: patientGender || data.appointment.patient?.gender || "MALE",
         patientNumber: data.appointment.patient?.patientNumber || "PAT-NEW",
         mrNumber: data.appointment.patient?.mrNumber || patientMR.trim() || null,
@@ -631,13 +675,29 @@ export default function AppointmentBookingWizard({
     setSelectedDoctorId("");
     setDoctorFeeInput("");
     setAppointmentType("REGULAR");
+    setAppointmentDate(todayStr);
     setReason("");
     setServiceCategory("OPD");
     setTestName("Abdomen Ultrasound");
     setTestFee("1500");
     setSuccessData(null);
     setSubmitError(null);
+    setFieldErrors({});
   };
+
+  const clearFieldError = (name: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  };
+
+  const inputErrorClass = (name: string) =>
+    fieldErrors[name]?.length
+      ? "border-rose-400 focus:ring-rose-500 focus:border-rose-500"
+      : "border-slate-300 focus:ring-teal-500 focus:border-teal-500";
 
   // Handle print with auto-return back to appointment booking form
   const handlePrintAndReturn = () => {
@@ -853,7 +913,8 @@ export default function AppointmentBookingWizard({
               </div>
             )}
             <p className="text-[11px] text-slate-500">
-              The MR Number stays consistent throughout all modules (OPD, Ultrasound, X-Ray, Lab, Inpatient, and Billing).
+              Optional for walk-ins — leave blank to auto-assign a new MR on booking, or use Lookup / Next Available MR.
+              The same MR stays consistent across OPD, Ultrasound, X-Ray, Lab, Inpatient, and Billing.
             </p>
           </div>
 
@@ -872,11 +933,13 @@ export default function AppointmentBookingWizard({
                   value={patientName}
                   onChange={(e) => {
                     setPatientName(e.target.value);
+                    clearFieldError("patientName");
                     if (selectedPatientId) setSelectedPatientId(null);
                   }}
-                  className="w-full text-sm font-medium pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
+                  className={`w-full text-sm font-medium pl-9 pr-3 py-2.5 border rounded-lg focus:outline-none focus:ring-2 bg-white ${inputErrorClass("patientName")}`}
                 />
               </div>
+              <FieldError name="patientName" errors={fieldErrors} />
 
               {/* Autocomplete Dropdown */}
               {showPatientDropdown && patientMatches.length > 0 && (
@@ -923,10 +986,15 @@ export default function AppointmentBookingWizard({
                   required
                   placeholder="e.g. 03001234567"
                   value={patientPhone}
-                  onChange={(e) => setPatientPhone(e.target.value)}
-                  className="w-full text-sm font-medium pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
+                  onChange={(e) => {
+                    setPatientPhone(e.target.value);
+                    clearFieldError("patientPhone");
+                  }}
+                  className={`w-full text-sm font-medium pl-9 pr-3 py-2.5 border rounded-lg focus:outline-none focus:ring-2 bg-white ${inputErrorClass("patientPhone")}`}
                 />
               </div>
+              <FieldError name="patientPhone" errors={fieldErrors} />
+              <p className="text-[11px] text-slate-400 mt-1">Format: 03XXXXXXXXX or +923XXXXXXXXX</p>
             </div>
           </div>
 
@@ -1099,9 +1167,12 @@ export default function AppointmentBookingWizard({
                   <select
                     required
                     value={selectedDoctorId}
-                    onChange={(e) => setSelectedDoctorId(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedDoctorId(e.target.value);
+                      clearFieldError("doctorId");
+                    }}
                     disabled={isLoadingDepts && allDoctors.length === 0}
-                    className="w-full text-sm font-medium pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white disabled:bg-slate-50"
+                    className={`w-full text-sm font-medium pl-9 pr-3 py-2.5 border rounded-lg focus:outline-none focus:ring-2 bg-white disabled:bg-slate-50 ${inputErrorClass("doctorId")}`}
                   >
                     <option value="">
                       {isLoadingDepts && allDoctors.length === 0
@@ -1117,6 +1188,7 @@ export default function AppointmentBookingWizard({
                     ))}
                   </select>
                 </div>
+                <FieldError name="doctorId" errors={fieldErrors} />
                 {allDoctors.length === 0 && !isLoadingDepts && (
                   <div className="mt-2 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between text-xs text-amber-800">
                     <span>No active doctors loaded. Please check doctor records or click retry.</span>
@@ -1267,11 +1339,19 @@ export default function AppointmentBookingWizard({
                     step="50"
                     required
                     value={doctorFeeInput}
-                    onChange={(e) => setDoctorFeeInput(e.target.value)}
+                    onChange={(e) => {
+                      setDoctorFeeInput(e.target.value);
+                      clearFieldError("fee");
+                    }}
                     placeholder="e.g. 1000"
-                    className="w-full text-base font-mono font-black pl-12 pr-3 py-2 border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 bg-white text-emerald-900"
+                    className={`w-full text-base font-mono font-black pl-12 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 bg-white text-emerald-900 ${
+                      fieldErrors.fee?.length
+                        ? "border-rose-400 focus:ring-rose-500 focus:border-rose-500"
+                        : "border-emerald-300 focus:ring-emerald-500 focus:border-emerald-500"
+                    }`}
                   />
                 </div>
+                <FieldError name="fee" errors={fieldErrors} />
                 <div className="flex items-center justify-between text-[11px] text-slate-500">
                   <span>Standard tier fee: PKR {Number(doctorFees.active).toLocaleString()} ({appointmentType.toLowerCase()})</span>
                   {doctorFeeInput !== String(doctorFees.active) && (
@@ -1297,15 +1377,22 @@ export default function AppointmentBookingWizard({
                     <input
                       type="date"
                       value={appointmentDate}
-                      onChange={(e) => setAppointmentDate(e.target.value)}
-                      className="w-full text-sm font-medium pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
+                      onChange={(e) => {
+                        setAppointmentDate(e.target.value);
+                        clearFieldError("appointmentDate");
+                      }}
+                      className={`w-full text-sm font-medium pl-9 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 bg-white ${inputErrorClass("appointmentDate")}`}
                     />
                   </div>
+                  <FieldError name="appointmentDate" errors={fieldErrors} />
                   <div className="flex items-center gap-2 mt-1.5">
                     <button
                       type="button"
-                      onClick={() => setAppointmentDate(new Date().toISOString().split("T")[0])}
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition ${appointmentDate === new Date().toISOString().split("T")[0]
+                      onClick={() => {
+                        setAppointmentDate(todayStr);
+                        clearFieldError("appointmentDate");
+                      }}
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition ${appointmentDate === todayStr
                         ? "bg-teal-600 text-white border-teal-600"
                         : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
                         }`}
@@ -1315,11 +1402,10 @@ export default function AppointmentBookingWizard({
                     <button
                       type="button"
                       onClick={() => {
-                        const d = new Date();
-                        d.setDate(d.getDate() + 1);
-                        setAppointmentDate(d.toISOString().split("T")[0]);
+                        setAppointmentDate(tomorrowStr);
+                        clearFieldError("appointmentDate");
                       }}
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition ${appointmentDate !== new Date().toISOString().split("T")[0]
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition ${appointmentDate === tomorrowStr
                         ? "bg-teal-600 text-white border-teal-600"
                         : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
                         }`}

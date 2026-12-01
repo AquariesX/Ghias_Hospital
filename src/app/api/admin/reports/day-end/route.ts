@@ -6,6 +6,9 @@ import { AppointmentStatus, AdmissionStatus, AdmissionSource } from "@prisma/cli
 
 export const dynamic = "force-dynamic";
 
+const isAdmissionSource = (value: string): value is AdmissionSource =>
+  (Object.values(AdmissionSource) as string[]).includes(value);
+
 export async function GET(request: NextRequest) {
   try {
     const user = await requireDayEndOrExpenseAccess(request);
@@ -48,8 +51,8 @@ export async function GET(request: NextRequest) {
       admWhere.status = { not: AdmissionStatus.CANCELLED };
     }
     if (doctorId) admWhere.doctorId = doctorId;
-    if (admissionSource && Object.values(AdmissionSource).includes(admissionSource as any)) {
-      admWhere.admissionSource = admissionSource as AdmissionSource;
+    if (admissionSource && isAdmissionSource(admissionSource)) {
+      admWhere.admissionSource = admissionSource;
     }
 
     // Discharge filter: admissions discharged on this date

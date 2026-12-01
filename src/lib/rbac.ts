@@ -67,6 +67,19 @@ export function isAuthorizedForPath(role: UserRole | string, pathname: string): 
     return canViewAppointments(role);
   }
 
+  if (pathname.startsWith("/admissions")) {
+    return canViewPatients(role);
+  }
+
+  if (pathname.startsWith("/reports")) {
+    return (
+      role === "ADMIN" ||
+      role === "DOCTOR" ||
+      role === "RECEPTIONIST" ||
+      role === "STAFF"
+    );
+  }
+
   // General routes
   return true;
 }

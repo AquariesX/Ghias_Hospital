@@ -16,7 +16,6 @@ interface EmergencyDischargePrintClientProps {
 
 export default function EmergencyDischargePrintClient({
   data,
-  triageId,
   patientId,
 }: EmergencyDischargePrintClientProps) {
   const searchParams = useSearchParams();

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef } from "react";
-import { Printer, X, Download } from "lucide-react";
+import { Printer, X } from "lucide-react";
 import GhiasHospitalLogo from "@/components/common/GhiasHospitalLogo";
 
 export interface PrescriptionMedicineItem {
@@ -527,7 +527,7 @@ export default function AppointmentA4PrescriptionSlip({
             <div className="text-center min-w-[160px]">
               <div className="border-b border-slate-600 w-full mb-1"></div>
               <span className="text-[11px] font-semibold text-slate-700">
-                Doctor's Signature &amp; Stamp
+                Doctor&apos;s Signature &amp; Stamp
               </span>
             </div>
           </div>

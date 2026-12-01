@@ -5,20 +5,13 @@ import Link from "next/link";
 import {
   Bed,
   Search,
-  Users,
-  Clock,
   Pill,
-  HeartPulse,
   ChevronRight,
-  Stethoscope,
-  Calendar,
   Activity,
-  CheckCircle2,
-  FileText,
 } from "lucide-react";
 import StatusBadge from "@/components/ui/StatusBadge";
 
-interface AdmissionItem {
+export interface AdmissionItem {
   id: string;
   admissionNumber: string;
   admissionDate: string;
@@ -61,6 +54,7 @@ interface StaffInpatientsClientProps {
 export default function StaffInpatientsClient({
   initialAdmissions,
 }: StaffInpatientsClientProps) {
+  const [referenceTimeMs] = useState(() => Date.now());
   const [admissions] = useState<AdmissionItem[]>(initialAdmissions);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -191,7 +185,7 @@ export default function StaffInpatientsClient({
                   const admDate = new Date(adm.admissionDate);
                   const daysAdmitted = Math.max(
                     0,
-                    Math.floor((Date.now() - admDate.getTime()) / (1000 * 60 * 60 * 24))
+                    Math.floor((referenceTimeMs - admDate.getTime()) / (1000 * 60 * 60 * 24))
                   );
 
                   return (

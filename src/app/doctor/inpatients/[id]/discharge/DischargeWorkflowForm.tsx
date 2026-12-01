@@ -8,9 +8,6 @@ import {
   AlertTriangle,
   Plus,
   Trash2,
-  Calendar,
-  Pill,
-  FileText,
   ArrowRight,
   Printer,
 } from "lucide-react";
@@ -55,7 +52,6 @@ export default function DischargeWorkflowForm({
   admissionNumber,
   patientName,
   mrNumber,
-  gender,
   roomBedNo,
   admissionDate,
   provisionalDiagnosis,
@@ -195,8 +191,8 @@ export default function DischargeWorkflowForm({
         dischargeDate,
       });
       router.refresh();
-    } catch (err: any) {
-      setErrorMessage(err.message || "An unexpected error occurred.");
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : undefined) || "An unexpected error occurred.");
       setIsConfirmModalOpen(false);
     } finally {
       setIsSubmitting(false);

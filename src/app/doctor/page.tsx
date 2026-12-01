@@ -10,7 +10,6 @@ import {
   ArrowRight,
   Play,
   CheckCircle2,
-  Clock,
   Search,
 } from "lucide-react";
 import { AppointmentStatus } from "@prisma/client";

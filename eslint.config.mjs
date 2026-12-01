@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Ops/verification scripts (excluded from app tsconfig; not shipped UI)
+    "scripts/**",
   ]),
 ]);
 

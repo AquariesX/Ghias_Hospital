@@ -103,7 +103,7 @@ export async function GET(
         emergencyTriages,
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in GET /api/staff/patients/[id]/doctor-notes:", error);
     return NextResponse.json({ error: "Failed to fetch doctor notes" }, { status: 500 });
   }
@@ -272,10 +272,10 @@ export async function POST(
       },
       { status: 201 }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in POST /api/staff/patients/[id]/doctor-notes:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to record doctor note" },
+      { error: (error instanceof Error ? error.message : undefined) || "Failed to record doctor note" },
       { status: 500 }
     );
   }

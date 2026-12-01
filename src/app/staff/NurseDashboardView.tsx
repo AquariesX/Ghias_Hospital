@@ -33,7 +33,9 @@ import VerbalOrdersPolicyView from "@/components/inpatient/VerbalOrdersPolicyVie
 import { parseDoctorOrderNotes } from "@/components/inpatient/DoctorOrdersSection";
 import EmergencyDischargeDocument, {
   DischargeMedicationItem,
+  type EmergencyDischargeDocumentData,
 } from "@/components/emergency/EmergencyDischargeDocument";
+import { createClientRowId } from "@/lib/id";
 
 function formatTimeAMPM(isoDate: string | Date | undefined | null): string {
   if (!isoDate) return "";
@@ -65,6 +67,7 @@ export interface AdmittedInpatientItem {
     firstName: string;
     lastName: string;
     specialization: string;
+    roomNumber?: string | null;
   } | null;
   doctorName?: string | null;
   patient: {
@@ -76,6 +79,8 @@ export interface AdmittedInpatientItem {
     gender: string;
     bloodGroup: string;
     allergies?: string[];
+    dateOfBirth?: Date | string;
+    phone?: string;
   };
 }
 
@@ -114,6 +119,77 @@ export interface VerbalOrderItem {
   }>;
 }
 
+export type NurseQueueItem = {
+  id: string;
+  triageId?: string | null;
+  admissionId?: string | null;
+  dischargeDateTime?: string | null;
+  triageLevel?: string | null;
+  isAdmission?: boolean;
+  roomBedNo?: string | null;
+  admissionDateTime?: string | null;
+  triagedByName?: string;
+  finalDiagnosis?: string | null;
+  vitalSigns?: Array<{
+    systolicBP: number | null;
+    diastolicBP: number | null;
+    pulse: number | null;
+    temperature: number | null;
+    weight?: number | null;
+    oxygenSaturation: number | null;
+    recordedAt: Date | string;
+  }>;
+  admission?: {
+    finalDiagnosis?: string | null;
+    dischargeDate?: string | null;
+    dischargeCondition?: string | null;
+    dischargeSummary?: string | null;
+    dischargeInstructions?: string | null;
+    dischargeMedications?: string | null;
+    outcome?: string | null;
+  } | null;
+  provisionalDiagnosis?: string | null;
+  patient: {
+    id: string;
+    patientNumber: string;
+    mrNumber: string | null;
+    firstName: string;
+    lastName: string;
+    gender: string;
+    dateOfBirth?: Date | string;
+    phone?: string;
+    bloodGroup?: string;
+    allergies?: string[];
+    cnic?: string | null;
+    relationType?: string | null;
+    relatedPersonName?: string | null;
+    address?: string | null;
+    vitalSigns?: Array<{
+      systolicBP: number | null;
+      diastolicBP: number | null;
+      pulse: number | null;
+      temperature: number | null;
+      weight?: number | null;
+      oxygenSaturation: number | null;
+      recordedAt: Date | string;
+    }>;
+  };
+  doctor?: {
+    firstName: string;
+    lastName: string;
+    specialization: string;
+    roomNumber: string | null;
+  } | null;
+  department?: {
+    name: string;
+  } | null;
+  appointmentTime?: string;
+  status?: string;
+  priority?: string;
+  chiefComplaint?: string;
+  triagedAt?: Date | string;
+};
+
 interface NurseDashboardViewProps {
   nurseName: string;
   department: "OPD" | "EMERGENCY" | "IPD" | null;
@@ -141,53 +217,11 @@ interface NurseDashboardViewProps {
     urgent: number;
     normal: number;
   };
-  queue: Array<{
-    id: string;
-    triageId?: string | null;
-    admissionId?: string | null;
-    dischargeDateTime?: string | null;
-    triageLevel?: string | null;
-    isAdmission?: boolean;
-    roomBedNo?: string | null;
-    patient: {
-      id: string;
-      patientNumber: string;
-      mrNumber: string | null;
-      firstName: string;
-      lastName: string;
-      gender: string;
-      dateOfBirth: Date | string;
-      phone: string;
-      bloodGroup: string;
-      allergies: string[];
-      vitalSigns?: Array<{
-        systolicBP: number | null;
-        diastolicBP: number | null;
-        pulse: number | null;
-        temperature: any;
-        oxygenSaturation: number | null;
-        recordedAt: Date | string;
-      }>;
-    };
-    doctor?: {
-      firstName: string;
-      lastName: string;
-      specialization: string;
-      roomNumber: string | null;
-    } | null;
-    department?: {
-      name: string;
-    } | null;
-    appointmentTime?: string;
-    status?: string;
-    priority?: string;
-    chiefComplaint?: string;
-    triagedAt?: Date | string;
-  }>;
+  queue: NurseQueueItem[];
 }
 
-function getDischargePrintDataFromItem(item: any) {
-  const p = item.patient || {};
+function getDischargePrintDataFromItem(item: NurseQueueItem): EmergencyDischargeDocumentData {
+  const p = item.patient;
   return {
     patient: {
       id: p.id,
@@ -198,14 +232,18 @@ function getDischargePrintDataFromItem(item: any) {
       gender: p.gender,
       dateOfBirth: p.dateOfBirth ? String(p.dateOfBirth) : undefined,
       phone: p.phone,
-      cnic: p.cnic,
-      relationType: p.relationType,
-      relatedPersonName: p.relatedPersonName,
-      address: p.address,
+      cnic: p.cnic ?? null,
+      relationType: p.relationType ?? null,
+      relatedPersonName: p.relatedPersonName ?? null,
+      address: p.address ?? null,
     },
     triage: {
       id: item.triageId || item.id,
-      admissionDateTime: item.admissionDateTime || item.triagedAt,
+      admissionDateTime: item.admissionDateTime
+        ? String(item.admissionDateTime)
+        : item.triagedAt
+          ? String(item.triagedAt)
+          : null,
       triagedAt: item.triagedAt ? String(item.triagedAt) : undefined,
       triagedByName: item.triagedByName || "Triage Officer",
       systolicBP: item.vitalSigns?.[0]?.systolicBP || null,
@@ -245,7 +283,7 @@ export default function NurseDashboardView({
   const [isPolicyModalOpen, setIsPolicyModalOpen] = useState(false);
   const [isVerbalOrdersExpanded, setIsVerbalOrdersExpanded] = useState(true);
   const [dischargeModalOpen, setDischargeModalOpen] = useState(false);
-  const [itemToDischarge, setItemToDischarge] = useState<any | null>(null);
+  const [itemToDischarge, setItemToDischarge] = useState<NurseQueueItem | null>(null);
   const [dischargeTab, setDischargeTab] = useState<"OUTCOME" | "MEDICATIONS">("OUTCOME");
   const [dischargeDateTime, setDischargeDateTime] = useState("");
   const [dischargeCondition, setDischargeCondition] = useState("Satisfactory / Discharged Home");
@@ -259,7 +297,7 @@ export default function NurseDashboardView({
 
   // Discharge Print Form Modal state
   const [dischargePrintModalOpen, setDischargePrintModalOpen] = useState(false);
-  const [recordToPrintDischarge, setRecordToPrintDischarge] = useState<any | null>(null);
+  const [recordToPrintDischarge, setRecordToPrintDischarge] = useState<NurseQueueItem | null>(null);
 
   const isEmergency = department === "EMERGENCY";
 
@@ -267,7 +305,7 @@ export default function NurseDashboardView({
     setDischargeMedList((prev) => [
       ...prev,
       {
-        id: `dmed-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        id: createClientRowId("dmed"),
         medicineName: prefill?.medicineName || "",
         dosage: prefill?.dosage || "1 Tab",
         route: prefill?.route || "Oral",
@@ -285,7 +323,7 @@ export default function NurseDashboardView({
       return filtered.length === 0
         ? [
             {
-              id: `dmed-${Date.now()}`,
+              id: createClientRowId("dmed"),
               medicineName: "",
               dosage: "1 Tab",
               route: "Oral",
@@ -307,7 +345,7 @@ export default function NurseDashboardView({
     });
   };
 
-  const handleOpenDischarge = (item: any) => {
+  const handleOpenDischarge = (item: NurseQueueItem) => {
     setItemToDischarge(item);
     setDischargeTab("OUTCOME");
     setDischargeDateTime(new Date().toISOString().slice(0, 16));
@@ -336,7 +374,7 @@ export default function NurseDashboardView({
     if (initialMeds.length === 0) {
       initialMeds = [
         {
-          id: `dmed-${Date.now()}-1`,
+          id: createClientRowId("dmed", "-1"),
           medicineName: "Tab Panadol 500mg",
           dosage: "500 mg",
           route: "Oral",
@@ -352,7 +390,7 @@ export default function NurseDashboardView({
     setDischargeModalOpen(true);
   };
 
-  const handleOpenDischargePrint = (item: any) => {
+  const handleOpenDischargePrint = (item: NurseQueueItem) => {
     setRecordToPrintDischarge(item);
     setDischargePrintModalOpen(true);
   };
@@ -423,8 +461,8 @@ export default function NurseDashboardView({
         setRecordToPrintDischarge(updatedItem);
         setDischargePrintModalOpen(true);
       }
-    } catch (err: any) {
-      setDischargeError(err.message || "Failed to discharge emergency patient");
+    } catch (err: unknown) {
+      setDischargeError((err instanceof Error ? err.message : undefined) || "Failed to discharge emergency patient");
     } finally {
       setDischarging(false);
     }
@@ -1632,7 +1670,12 @@ export default function NurseDashboardView({
                 </a>
                 <button
                   type="button"
-                  onClick={() => { window.location.href = `/emergency/discharge/${recordToPrintDischarge.id}/print?autoprint=true`; }}
+                  onClick={() => {
+                    window.location.href = new URL(
+                      `/emergency/discharge/${recordToPrintDischarge.id}/print?autoprint=true`,
+                      window.location.origin
+                    ).toString();
+                  }}
                   className="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2 rounded-lg shadow-md transition"
                 >
                   <Printer className="w-4 h-4" />

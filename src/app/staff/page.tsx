@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import { getRoleDisplayName, canManagePatients, canManageAppointments } from "@/lib/rbac";
 import prisma from "@/lib/prisma";
-import NurseDashboardView from "./NurseDashboardView";
+import NurseDashboardView, { AdmittedInpatientItem, NurseQueueItem } from "./NurseDashboardView";
 import {
   UserPlus,
   Search,
@@ -50,6 +50,8 @@ export default async function StaffDashboardPage() {
   todayStart.setHours(0, 0, 0, 0);
   const todayEnd = new Date();
   todayEnd.setHours(23, 59, 59, 999);
+  const fortyEightHoursAgo = new Date(todayStart);
+  fortyEightHoursAgo.setTime(fortyEightHoursAgo.getTime() - 48 * 60 * 60 * 1000);
 
   // If the user is a Nurse, load nursing-specific dashboard data
   if (isNurse) {
@@ -137,7 +139,7 @@ export default async function StaffDashboardPage() {
           where: {
             OR: [
               { dischargeDateTime: null },
-              { triagedAt: { gte: new Date(Date.now() - 48 * 60 * 60 * 1000) } },
+              { triagedAt: { gte: fortyEightHoursAgo } },
             ],
           },
           orderBy: { triagedAt: "desc" },
@@ -201,8 +203,17 @@ export default async function StaffDashboardPage() {
         }),
       ]);
 
-      const serializedErAdmissions = JSON.parse(JSON.stringify(erAdmissions));
-      const serializedErQueue = JSON.parse(JSON.stringify(erQueue));
+      const serializedErAdmissions = JSON.parse(JSON.stringify(erAdmissions)) as AdmittedInpatientItem[];
+      const serializedErQueue = JSON.parse(JSON.stringify(erQueue)) as Array<{
+        id: string;
+        dischargeDateTime: string | null;
+        triageLevel: string | null;
+        priority: string;
+        chiefComplaint: string;
+        triagedAt: string;
+        patient: NurseQueueItem["patient"];
+        admission?: { id: string; status: string } | null;
+      }>;
 
       return (
         <DashboardLayout
@@ -222,39 +233,52 @@ export default async function StaffDashboardPage() {
               verbalOrders={serializedVerbalOrders}
               erMetrics={{
                 totalCases: Math.max(totalEmergencyAppointments, totalTriageToday) + serializedErAdmissions.length,
-                critical: criticalCount + serializedErAdmissions.filter((a: any) => a.status === "ADMITTED").length,
+                critical: criticalCount + serializedErAdmissions.filter((a) => a.status === "ADMITTED").length,
                 high: highCount,
                 urgent: urgentCount,
                 normal: normalCount,
               }}
-              queue={[
-                ...serializedErAdmissions.map((adm: any) => ({
-                  id: adm.id,
-                  triageId: null,
-                  admissionId: adm.id,
-                  dischargeDateTime: null,
-                  triageLevel: "RESUSCITATION",
-                  isAdmission: true,
-                  patient: adm.patient,
-                  priority: "CRITICAL",
-                  chiefComplaint: adm.provisionalDiagnosis || "Emergency Inpatient Admission",
-                  triagedAt: new Date(adm.admissionDate),
-                  roomBedNo: adm.roomBedNo,
-                })),
-                ...serializedErQueue.map((item: any) => ({
-                  id: item.id,
-                  triageId: item.id,
-                  admissionId: item.admission?.id || null,
-                  dischargeDateTime: item.dischargeDateTime ? (typeof item.dischargeDateTime === "string" ? item.dischargeDateTime : new Date(item.dischargeDateTime).toISOString()) : null,
-                  triageLevel: item.triageLevel || "EMERGENCY",
-                  isAdmission: false,
-                  patient: item.patient,
-                  priority: item.priority,
-                  chiefComplaint: item.chiefComplaint,
-                  triagedAt: item.triagedAt,
-                  roomBedNo: null,
-                })),
-              ]}
+              queue={
+                [
+                  ...serializedErAdmissions.map(
+                    (adm): NurseQueueItem => ({
+                      id: adm.id,
+                      triageId: null,
+                      admissionId: adm.id,
+                      dischargeDateTime: null,
+                      triageLevel: "RESUSCITATION",
+                      isAdmission: true,
+                      patient: { ...adm.patient, allergies: adm.patient.allergies ?? [] },
+                      priority: "CRITICAL",
+                      chiefComplaint: adm.provisionalDiagnosis || "Emergency Inpatient Admission",
+                      triagedAt:
+                        typeof adm.admissionDate === "string"
+                          ? adm.admissionDate
+                          : new Date(adm.admissionDate).toISOString(),
+                      roomBedNo: adm.roomBedNo,
+                    })
+                  ),
+                  ...serializedErQueue.map(
+                    (item): NurseQueueItem => ({
+                      id: item.id,
+                      triageId: item.id,
+                      admissionId: item.admission?.id || null,
+                      dischargeDateTime: item.dischargeDateTime
+                        ? typeof item.dischargeDateTime === "string"
+                          ? item.dischargeDateTime
+                          : new Date(item.dischargeDateTime).toISOString()
+                        : null,
+                      triageLevel: item.triageLevel || "EMERGENCY",
+                      isAdmission: false,
+                      patient: { ...item.patient, allergies: item.patient.allergies ?? [] },
+                      priority: item.priority,
+                      chiefComplaint: item.chiefComplaint,
+                      triagedAt: item.triagedAt,
+                      roomBedNo: null,
+                    })
+                  ),
+                ] satisfies NurseQueueItem[]
+              }
             />
           </div>
         </DashboardLayout>
@@ -332,7 +356,7 @@ export default async function StaffDashboardPage() {
         }),
       ]);
 
-      const serializedIpdAdmissions = JSON.parse(JSON.stringify(ipdAdmissions));
+      const serializedIpdAdmissions = JSON.parse(JSON.stringify(ipdAdmissions)) as AdmittedInpatientItem[];
 
       return (
         <DashboardLayout
@@ -357,11 +381,11 @@ export default async function StaffDashboardPage() {
                 dischargePending: dischargePendingCount,
                 availableBeds: availableBedsCount,
               }}
-              queue={serializedIpdAdmissions.map((adm: any) => ({
+              queue={serializedIpdAdmissions.map((adm): NurseQueueItem => ({
                 id: adm.id,
                 admissionId: adm.id,
                 isAdmission: true,
-                patient: adm.patient,
+                patient: { ...adm.patient, allergies: adm.patient.allergies ?? [] },
                 doctor: adm.doctor ? {
                   firstName: adm.doctor.firstName,
                   lastName: adm.doctor.lastName,

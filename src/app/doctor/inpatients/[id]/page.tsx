@@ -6,20 +6,15 @@ import prisma from "@/lib/prisma";
 import StatusBadge from "@/components/ui/StatusBadge";
 import SafeHtmlContent from "@/components/ui/SafeHtmlContent";
 import {
-  Bed,
   ArrowLeft,
   ArrowRight,
   Activity,
   ClipboardList,
   Pill,
   FileText,
-  Calendar,
-  User,
   CheckCircle2,
-  Clock,
-  AlertCircle,
 } from "lucide-react";
-import DoctorOrdersSection from "@/components/inpatient/DoctorOrdersSection";
+import DoctorOrdersSection, { DoctorOrderData } from "@/components/inpatient/DoctorOrdersSection";
 
 export const dynamic = "force-dynamic";
 
@@ -94,7 +89,7 @@ export default async function DoctorInpatientReviewPage({ params }: Props) {
   const admDate = new Date(admission.admissionDate);
   const daysAdmitted = Math.max(
     0,
-    Math.floor((Date.now() - admDate.getTime()) / (1000 * 60 * 60 * 24))
+    Math.floor((new Date().getTime() - admDate.getTime()) / (1000 * 60 * 60 * 24))
   );
 
   return (
@@ -247,7 +242,7 @@ export default async function DoctorInpatientReviewPage({ params }: Props) {
             currentUserName={`${user.firstName} ${user.lastName}`.trim()}
             attendingDoctor={serializedAdmission.doctor}
             availableDoctors={serializedDoctors}
-            initialOrders={serializedAdmission.prescriptions as any}
+            initialOrders={serializedAdmission.prescriptions as DoctorOrderData[]}
           />
         </div>
 

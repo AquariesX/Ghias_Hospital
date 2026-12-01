@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { Printer, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { Printer, ArrowLeft } from "lucide-react";
 import PermissionDocumentView, {
   PermissionDocumentData,
 } from "@/components/permissions/PermissionDocumentView";
@@ -14,24 +14,27 @@ interface PermissionPrintClientProps {
 export default function PermissionPrintClient({ data: initialData }: PermissionPrintClientProps) {
   const [data, setData] = useState<PermissionDocumentData>(initialData);
   const [hasLoggedPrint, setHasLoggedPrint] = useState(false);
+  const [, startTransition] = useTransition();
 
   useEffect(() => {
     try {
       const stored = sessionStorage.getItem("ghias_permission_consent_fields");
       if (stored) {
         const parsed = JSON.parse(stored);
-        setData((prev) => ({
-          ...prev,
-          consentDetails: {
-            ...prev.consentDetails,
-            ...parsed,
-          },
-        }));
+        startTransition(() => {
+          setData((prev) => ({
+            ...prev,
+            consentDetails: {
+              ...prev.consentDetails,
+              ...parsed,
+            },
+          }));
+        });
       }
     } catch (e) {
       console.error("Error reading stored consent details:", e);
     }
-  }, []);
+  }, [startTransition]);
 
   const handlePrint = async () => {
     // Trigger browser print

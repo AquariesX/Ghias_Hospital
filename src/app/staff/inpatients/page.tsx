@@ -2,8 +2,8 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import prisma from "@/lib/prisma";
-import { AdmissionStatus } from "@prisma/client";
-import StaffInpatientsClient from "./StaffInpatientsClient";
+import { AdmissionStatus, Prisma } from "@prisma/client";
+import StaffInpatientsClient, { type AdmissionItem } from "./StaffInpatientsClient";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -28,7 +28,7 @@ export default async function StaffInpatientsPage() {
   });
 
   // Query active admitted patients (ADMITTED, UNDER_TREATMENT, DISCHARGE_PENDING)
-  const whereClause: any = {
+  const whereClause: Prisma.AdmissionWhereInput = {
     status: {
       in: [
         AdmissionStatus.ADMITTED,
@@ -83,12 +83,15 @@ export default async function StaffInpatientsPage() {
     },
   });
 
-  const serializedAdmissions = admissions.map((adm) => ({
+  const serializedAdmissions: AdmissionItem[] = admissions.map((adm) => ({
     ...adm,
+    roomBedNo: adm.roomBedNo ?? "",
     admissionDate: adm.admissionDate.toISOString(),
     patient: {
       ...adm.patient,
       dateOfBirth: adm.patient.dateOfBirth.toISOString(),
+      gender: String(adm.patient.gender),
+      bloodGroup: String(adm.patient.bloodGroup),
     },
   }));
 
@@ -101,7 +104,7 @@ export default async function StaffInpatientsPage() {
       }}
     >
       <div className="max-w-7xl mx-auto">
-        <StaffInpatientsClient initialAdmissions={serializedAdmissions as any} />
+        <StaffInpatientsClient initialAdmissions={serializedAdmissions} />
       </div>
     </DashboardLayout>
   );

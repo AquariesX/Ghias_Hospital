@@ -1,28 +1,19 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import {
-  Calendar,
   Filter,
   Printer,
-  Download,
-  Eye,
   RefreshCw,
   RotateCcw,
-  Users,
-  Bed,
   CheckCircle2,
   DollarSign,
-  TrendingUp,
-  TrendingDown,
   Building2,
   Stethoscope,
-  ArrowLeft,
   Receipt,
-  FileText,
 } from "lucide-react";
-import GhiasHospitalLogo from "@/components/common/GhiasHospitalLogo";
+import { getErrorMessage } from "@/lib/errors";
 
 interface DayEndReportData {
   reportHeader: {
@@ -156,6 +147,11 @@ export default function DayEndReportClient() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reportData, setReportData] = useState<DayEndReportData | null>(null);
 
+  const dayEndFiltersRef = useRef({ reportDate, departmentId, doctorId, admissionSource, status });
+  useEffect(() => {
+    dayEndFiltersRef.current = { reportDate, departmentId, doctorId, admissionSource, status };
+  });
+
   const reportRef = useRef<HTMLDivElement>(null);
 
   // Load department and doctor lists
@@ -166,7 +162,11 @@ export default function DayEndReportClient() {
         if (res.ok) {
           const data = await res.json();
           const depts = data.departments || [];
-          setDepartmentsList(depts.map((d: any) => ({ id: d.id, name: d.name })));
+          setDepartmentsList(
+            (depts as Array<{ id: string; name: string; doctors?: Array<{ id: string; firstName: string; lastName: string }> }>).map(
+              (d) => ({ id: d.id, name: d.name })
+            )
+          );
 
           const docs: Array<{ id: string; name: string }> = [];
           for (const d of depts) {
@@ -185,16 +185,19 @@ export default function DayEndReportClient() {
     loadMeta();
   }, []);
 
-  const fetchDayEndReport = async () => {
+  const fetchDayEndReport = useCallback(async () => {
+    const { reportDate: date, departmentId: deptId, doctorId: docId, admissionSource: source, status: st } =
+      dayEndFiltersRef.current;
+
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
-      const params = new URLSearchParams({ date: reportDate });
-      if (departmentId) params.set("departmentId", departmentId);
-      if (doctorId) params.set("doctorId", doctorId);
-      if (admissionSource) params.set("admissionSource", admissionSource);
-      if (status) params.set("status", status);
+      const params = new URLSearchParams({ date });
+      if (deptId) params.set("departmentId", deptId);
+      if (docId) params.set("doctorId", docId);
+      if (source) params.set("admissionSource", source);
+      if (st) params.set("status", st);
 
       const res = await fetch(`/api/admin/reports/day-end?${params.toString()}`);
       if (!res.ok) {
@@ -204,16 +207,18 @@ export default function DayEndReportClient() {
 
       const data = await res.json();
       setReportData(data);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Failed to load Day End Report");
+    } catch (err: unknown) {
+      setErrorMessage(getErrorMessage(err, "Failed to load Day End Report"));
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchDayEndReport();
-  }, []);
+    queueMicrotask(() => {
+      void fetchDayEndReport();
+    });
+  }, [fetchDayEndReport]);
 
   const handleApplyFilter = (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,16 +229,18 @@ export default function DayEndReportClient() {
   const [printTimestamp, setPrintTimestamp] = useState<string>("");
 
   useEffect(() => {
-    const now = new Date();
-    const month = now.getMonth() + 1;
-    const day = now.getDate();
-    const year = now.getFullYear();
-    let hours = now.getHours();
-    const minutes = now.getMinutes().toString().padStart(2, "0");
-    const seconds = now.getSeconds().toString().padStart(2, "0");
-    const ampm = hours >= 12 ? "PM" : "AM";
-    hours = hours % 12 || 12;
-    setPrintTimestamp(`${month}/${day}/${year} ${hours}:${minutes}:${seconds} ${ampm}`);
+    queueMicrotask(() => {
+      const now = new Date();
+      const month = now.getMonth() + 1;
+      const day = now.getDate();
+      const year = now.getFullYear();
+      let hours = now.getHours();
+      const minutes = now.getMinutes().toString().padStart(2, "0");
+      const seconds = now.getSeconds().toString().padStart(2, "0");
+      const ampm = hours >= 12 ? "PM" : "AM";
+      hours = hours % 12 || 12;
+      setPrintTimestamp(`${month}/${day}/${year} ${hours}:${minutes}:${seconds} ${ampm}`);
+    });
   }, [reportData]);
 
   const handleReset = () => {
@@ -284,8 +291,8 @@ export default function DayEndReportClient() {
       setTimeout(() => {
         window.print();
       }, 400);
-    } catch (err: any) {
-      alert(err.message || "Failed to complete Day End closing");
+    } catch (err: unknown) {
+      alert((err instanceof Error ? err.message : undefined) || "Failed to complete Day End closing");
     } finally {
       setIsSubmittingClosing(false);
     }

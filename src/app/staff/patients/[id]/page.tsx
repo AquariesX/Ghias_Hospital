@@ -2,7 +2,10 @@ import { redirect, notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import prisma from "@/lib/prisma";
+import type { ComponentProps } from "react";
 import NursePatientClient from "./NursePatientClient";
+
+type NursePatientProp = ComponentProps<typeof NursePatientClient>["patient"];
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Patient Clinical Workspace — GHIAS Hospital" };
@@ -169,7 +172,7 @@ export default async function NursePatientPage({
     >
       <div className="max-w-6xl mx-auto">
         <NursePatientClient
-          patient={sanitizedPatient as any}
+          patient={sanitizedPatient as NursePatientProp}
           nurseDepartment={staff?.nurseDepartment || "OPD"}
         />
       </div>

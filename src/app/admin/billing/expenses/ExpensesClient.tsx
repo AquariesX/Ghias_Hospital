@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useTransition, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Receipt,
@@ -10,8 +10,6 @@ import {
   RefreshCw,
   Edit2,
   Trash2,
-  Calendar,
-  DollarSign,
   AlertCircle,
   CheckCircle2,
   X,
@@ -49,6 +47,7 @@ const CATEGORIES = [
 ];
 
 export default function ExpensesClient() {
+  const [, startTransition] = useTransition();
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [totalAmount, setTotalAmount] = useState(0);
   const [pagination, setPagination] = useState<Pagination>({
@@ -68,6 +67,11 @@ export default function ExpensesClient() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
+  const expenseFiltersRef = useRef({ pagination, search, dateFrom, dateTo });
+  useEffect(() => {
+    expenseFiltersRef.current = { pagination, search, dateFrom, dateTo };
+  });
+
   // Modal State (Create / Edit)
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<ExpenseItem | null>(null);
@@ -82,20 +86,23 @@ export default function ExpensesClient() {
   // Delete confirm
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const fetchExpenses = async (pageNumber: number = 1) => {
+  const fetchExpenses = useCallback(async (pageNumber: number = 1) => {
+    const { pagination: pageState, search: query, dateFrom: from, dateTo: to } = expenseFiltersRef.current;
+    const cat = category;
+
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
       const params = new URLSearchParams({
         page: String(pageNumber),
-        pageSize: String(pagination.pageSize),
+        pageSize: String(pageState.pageSize),
       });
 
-      if (search.trim()) params.set("search", search.trim());
-      if (category && category !== "ALL") params.set("category", category);
-      if (dateFrom) params.set("dateFrom", dateFrom);
-      if (dateTo) params.set("dateTo", dateTo);
+      if (query.trim()) params.set("search", query.trim());
+      if (cat && cat !== "ALL") params.set("category", cat);
+      if (from) params.set("dateFrom", from);
+      if (to) params.set("dateTo", to);
 
       const res = await fetch(`/api/admin/expenses?${params.toString()}`);
       if (!res.ok) {
@@ -107,16 +114,18 @@ export default function ExpensesClient() {
       setExpenses(data.expenses || []);
       setTotalAmount(data.totalExpenseAmount || 0);
       setPagination(data.pagination);
-    } catch (err: any) {
-      setErrorMessage(err.message || "Failed to load hospital expenses");
+    } catch (err: unknown) {
+      setErrorMessage((err instanceof Error ? err.message : undefined) || "Failed to load hospital expenses");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [category]);
 
   useEffect(() => {
-    fetchExpenses(1);
-  }, [category]);
+    startTransition(() => {
+      void fetchExpenses(1);
+    });
+  }, [fetchExpenses, startTransition]);
 
   const handleApplyFilter = (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,8 +204,8 @@ export default function ExpensesClient() {
       setSuccessMessage(editingExpense ? "Expense updated successfully" : "Expense recorded successfully");
       setTimeout(() => setSuccessMessage(null), 3500);
       fetchExpenses(pagination.page);
-    } catch (err: any) {
-      setFormError(err.message || "Failed to save expense");
+    } catch (err: unknown) {
+      setFormError((err instanceof Error ? err.message : undefined) || "Failed to save expense");
     } finally {
       setIsSubmitting(false);
     }
@@ -215,8 +224,8 @@ export default function ExpensesClient() {
       setSuccessMessage("Expense deleted successfully");
       setTimeout(() => setSuccessMessage(null), 3000);
       fetchExpenses(pagination.page);
-    } catch (err: any) {
-      alert(err.message || "Failed to delete expense");
+    } catch (err: unknown) {
+      alert((err instanceof Error ? err.message : undefined) || "Failed to delete expense");
     } finally {
       setDeletingId(null);
     }

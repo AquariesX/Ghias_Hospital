@@ -149,10 +149,10 @@ export async function POST(request: NextRequest) {
       message: "Patient discharged from emergency successfully",
       data: result,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in POST /api/staff/emergency/discharge:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to discharge emergency patient" },
+      { error: (error instanceof Error ? error.message : undefined) || "Failed to discharge emergency patient" },
       { status: 500 }
     );
   }

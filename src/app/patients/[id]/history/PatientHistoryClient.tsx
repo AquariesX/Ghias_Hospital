@@ -4,20 +4,108 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
-  Calendar,
   Stethoscope,
   Activity,
   Pill,
   Bed,
   ClipboardList,
-  Clock,
   Printer,
   FileText,
-  CheckCircle2,
-  AlertTriangle,
 } from "lucide-react";
 import StatusBadge from "@/components/ui/StatusBadge";
 import SafeHtmlContent from "@/components/ui/SafeHtmlContent";
+
+type HistoryTab =
+  | "all"
+  | "admissions"
+  | "consultations"
+  | "vitals"
+  | "prescriptions"
+  | "mar"
+  | "notes";
+
+type HistoryDoctorRef = {
+  firstName: string;
+  lastName: string;
+  specialization?: string;
+};
+
+type HistoryAdmission = {
+  id: string;
+  admissionNumber: string;
+  status: string;
+  roomBedNo?: string | null;
+  admissionDate: string;
+  dischargeDate?: string | null;
+  finalDiagnosis?: string | null;
+  doctor?: HistoryDoctorRef | null;
+};
+
+type HistoryConsultation = {
+  id: string;
+  consultationDate: string;
+  chiefComplaint?: string | null;
+  diagnosis?: string | null;
+  doctor?: HistoryDoctorRef | null;
+};
+
+type HistoryPrescriptionItem = {
+  id: string;
+  medicineName: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  route: string;
+};
+
+type HistoryPrescription = {
+  id: string;
+  prescriptionNumber: string;
+  createdAt: string;
+  items?: HistoryPrescriptionItem[];
+};
+
+type HistoryVitalSign = {
+  id: string;
+  recordedAt: string;
+  systolicBP?: number | null;
+  diastolicBP?: number | null;
+  pulse?: number | null;
+  temperature?: number | null;
+  oxygenSaturation?: number | null;
+  recordedByName?: string | null;
+};
+
+type HistoryMedicationAdmin = {
+  id: string;
+  administeredAt: string;
+  medicineName: string;
+  dosage: string;
+  route: string;
+  status: string;
+  administeredByName?: string | null;
+};
+
+type HistoryNursingNote = {
+  id: string;
+  recordedAt: string;
+  patientCondition?: string | null;
+  observation?: string | null;
+  intervention?: string | null;
+  notes?: string | null;
+  recordedByName?: string | null;
+};
+
+type PatientHistoryPayload = {
+  appointments: unknown[];
+  consultations: HistoryConsultation[];
+  prescriptions: HistoryPrescription[];
+  admissions: HistoryAdmission[];
+  vitalSigns: HistoryVitalSign[];
+  nursingNotes: HistoryNursingNote[];
+  medicationAdministrations: HistoryMedicationAdmin[];
+  timelineEvents: unknown[];
+};
 
 interface PatientHistoryClientProps {
   patient: {
@@ -39,25 +127,14 @@ interface PatientHistoryClientProps {
     emergencyContactRelation?: string | null;
     status: string;
   };
-  history: {
-    appointments: any[];
-    consultations: any[];
-    prescriptions: any[];
-    admissions: any[];
-    vitalSigns: any[];
-    nursingNotes: any[];
-    medicationAdministrations: any[];
-    timelineEvents: any[];
-  };
+  history: PatientHistoryPayload;
 }
 
 export default function PatientHistoryClient({
   patient,
   history,
 }: PatientHistoryClientProps) {
-  const [activeTab, setActiveTab] = useState<
-    "all" | "admissions" | "consultations" | "vitals" | "prescriptions" | "mar" | "notes"
-  >("all");
+  const [activeTab, setActiveTab] = useState<HistoryTab>("all");
 
   const dob = new Date(patient.dateOfBirth);
   const age = new Date().getFullYear() - dob.getFullYear();
@@ -160,7 +237,7 @@ export default function PatientHistoryClient({
         ].map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setActiveTab(tab.key as any)}
+            onClick={() => setActiveTab(tab.key as HistoryTab)}
             className={`px-4 py-2.5 border-b-2 transition whitespace-nowrap ${
               activeTab === tab.key
                 ? "border-teal-700 text-teal-800 font-bold"
@@ -186,7 +263,7 @@ export default function PatientHistoryClient({
             <p className="text-xs text-slate-400 italic py-3">No admissions on record.</p>
           ) : (
             <div className="divide-y divide-slate-100">
-              {history.admissions.map((adm: any) => (
+              {history.admissions.map((adm) => (
                 <div key={adm.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                   <div>
                     <div className="flex items-center gap-2">
@@ -249,7 +326,7 @@ export default function PatientHistoryClient({
             <p className="text-xs text-slate-400 italic py-3">No consultations on record.</p>
           ) : (
             <div className="divide-y divide-slate-100">
-              {history.consultations.map((c: any) => (
+              {history.consultations.map((c) => (
                 <div key={c.id} className="py-3 text-xs space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-900">
@@ -285,7 +362,7 @@ export default function PatientHistoryClient({
             <p className="text-xs text-slate-400 italic py-3">No prescriptions on record.</p>
           ) : (
             <div className="space-y-3">
-              {history.prescriptions.map((rx: any) => (
+              {history.prescriptions.map((rx) => (
                 <div key={rx.id} className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-slate-900">{rx.prescriptionNumber}</span>
@@ -295,7 +372,7 @@ export default function PatientHistoryClient({
                   </div>
                   {rx.items && rx.items.length > 0 && (
                     <div className="divide-y divide-slate-200/60 pt-1">
-                      {rx.items.map((it: any) => (
+                      {rx.items.map((it) => (
                         <div key={it.id} className="py-1 flex items-center justify-between text-[11px]">
                           <span className="font-semibold text-slate-800">{it.medicineName} ({it.dosage})</span>
                           <span className="text-slate-500">{it.frequency} • {it.duration} • {it.route}</span>
@@ -335,7 +412,7 @@ export default function PatientHistoryClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {history.vitalSigns.map((v: any) => (
+                  {history.vitalSigns.map((v) => (
                     <tr key={v.id}>
                       <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
                         {new Date(v.recordedAt).toLocaleString([], {
@@ -385,7 +462,7 @@ export default function PatientHistoryClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {history.medicationAdministrations.map((m: any) => (
+                  {history.medicationAdministrations.map((m) => (
                     <tr key={m.id}>
                       <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
                         {new Date(m.administeredAt).toLocaleString([], {
@@ -425,7 +502,7 @@ export default function PatientHistoryClient({
             <p className="text-xs text-slate-400 italic py-3">No nursing notes logged.</p>
           ) : (
             <div className="divide-y divide-slate-100">
-              {history.nursingNotes.map((n: any) => (
+              {history.nursingNotes.map((n) => (
                 <div key={n.id} className="py-2.5 text-xs space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-900">{n.patientCondition}</span>

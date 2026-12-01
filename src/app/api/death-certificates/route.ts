@@ -4,7 +4,7 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit";
 import { generateNextDeathCertificateNumber } from "@/lib/death-certificate-number";
-import { AdmissionStatus, BedStatus, PatientStatus } from "@prisma/client";
+import { AdmissionStatus, BedStatus, PatientStatus, Prisma } from "@prisma/client";
 
 const createDeathCertificateSchema = z.object({
   patientId: z.string().uuid("Invalid patient ID"),
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get("search")?.trim() || "";
     const patientId = searchParams.get("patientId")?.trim() || "";
 
-    const where: any = {};
+    const where: Prisma.DeathCertificateWhereInput = {};
 
     if (patientId) {
       where.patientId = patientId;

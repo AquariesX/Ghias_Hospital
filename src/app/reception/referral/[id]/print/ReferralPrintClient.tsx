@@ -2,7 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import ReferralDocumentView, { ReferralDocumentData } from "@/components/referral/ReferralDocumentView";
+import ReferralDocumentView, {
+  ReferralDocumentData,
+  ReferralMedicineItem,
+} from "@/components/referral/ReferralDocumentView";
 
 export default function ReferralPrintClient({ referralId }: { referralId: string }) {
   const [data, setData] = useState<ReferralDocumentData | null>(null);
@@ -21,7 +24,7 @@ export default function ReferralPrintClient({ referralId }: { referralId: string
         const ref = json.referral;
 
         // Map API response to ReferralDocumentData
-        let parsedTreatments: any[] = [];
+        let parsedTreatments: ReferralMedicineItem[] = [];
         if (ref.treatmentGiven) {
           try {
             parsedTreatments = typeof ref.treatmentGiven === "string" ? JSON.parse(ref.treatmentGiven) : ref.treatmentGiven;
@@ -91,8 +94,8 @@ export default function ReferralPrintClient({ referralId }: { referralId: string
         };
 
         setData(docData);
-      } catch (e: any) {
-        setError(e.message || "Failed to load referral");
+      } catch (e: unknown) {
+        setError((e instanceof Error ? e.message : undefined) || "Failed to load referral");
       } finally {
         setLoading(false);
       }
