@@ -7,6 +7,10 @@ import AppointmentA4PrescriptionSlip, {
   PrescriptionMedicineItem,
 } from "./AppointmentA4PrescriptionSlip";
 import GhiasThermalTokenSlip from "../common/GhiasThermalTokenSlip";
+import {
+  printHospitalDocument,
+  queryPrintDocument,
+} from "@/lib/print-document";
 
 export interface AppointmentSlipData {
   appointmentNumber: string;
@@ -72,7 +76,11 @@ export default function AppointmentPrintSlip({
   const [layout, setLayout] = useState<"A4" | "THERMAL">(defaultLayout);
 
   const handlePrint = () => {
-    window.print();
+    const format = layout === "A4" ? "a4" : "thermal";
+    void printHospitalDocument({
+      element: queryPrintDocument(format),
+      format,
+    });
   };
 
   const formattedTimestamp = (() => {

@@ -6,6 +6,10 @@ import { ArrowLeft, Printer, AlertCircle } from "lucide-react";
 import AppointmentA4PrescriptionSlip, {
   A4PrescriptionSlipData,
 } from "@/components/appointments/AppointmentA4PrescriptionSlip";
+import {
+  printHospitalDocument,
+  queryPrintDocument,
+} from "@/lib/print-document";
 
 export default function AppointmentPrintPageClient({
   appointmentId,
@@ -201,7 +205,12 @@ export default function AppointmentPrintPageClient({
           </span>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => {
+              void printHospitalDocument({
+                element: queryPrintDocument("a4"),
+                format: "a4",
+              });
+            }}
             className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 shadow-sm transition"
           >
             <Printer className="w-4 h-4" />

@@ -6,6 +6,10 @@ import { Printer, ArrowLeft } from "lucide-react";
 import DischargeDocumentView, {
   DischargeDocumentData,
 } from "@/components/discharge/DischargeDocumentView";
+import {
+  printHospitalDocument,
+  queryPrintDocument,
+} from "@/lib/print-document";
 
 interface DischargePrintClientProps {
   data: DischargeDocumentData;
@@ -39,12 +43,17 @@ export default function DischargePrintClient({ data: initialData }: DischargePri
   }, [initialData.admission.id, startTransition]);
 
   const handlePrint = () => {
-    window.print();
-    // Print audit is recorded server-side during discharge workflows.
-    // There is no public POST /api/audit-logs endpoint — avoid a broken client call.
-    if (!hasLoggedPrint) {
-      setHasLoggedPrint(true);
-    }
+    void printHospitalDocument({
+      element: queryPrintDocument("a4"),
+      format: "a4",
+      onAfterPrint: () => {
+        // Print audit is recorded server-side during discharge workflows.
+        // There is no public POST /api/audit-logs endpoint — avoid a broken client call.
+        if (!hasLoggedPrint) {
+          setHasLoggedPrint(true);
+        }
+      },
+    });
   };
 
   return (

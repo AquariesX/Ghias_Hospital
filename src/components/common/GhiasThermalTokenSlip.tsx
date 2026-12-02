@@ -72,56 +72,9 @@ export default function GhiasThermalTokenSlip({
   return (
     <div
       id={id}
-      className={`bg-white text-slate-950 w-full max-w-[80mm] sm:w-[80mm] mx-auto p-4 sm:p-5 border border-dashed border-slate-300 rounded-lg shadow-sm print:shadow-none print:border-none print:p-2 print:m-0 font-sans text-xs relative select-none ${className}`}
+      data-print-document="thermal"
+      className={`bg-white text-slate-950 w-full max-w-[80mm] sm:w-[80mm] mx-auto p-4 sm:p-5 border border-dashed border-slate-300 rounded-lg shadow-sm print:shadow-none print:border-none print:p-[3mm_4mm] print:m-0 font-sans text-xs relative select-none ${className}`}
     >
-      <style jsx global>{`
-        @media print {
-          @page {
-            size: 80mm auto;
-            margin: 0 !important;
-          }
-          html,
-          body {
-            width: 80mm !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            overflow: hidden !important;
-          }
-          body * {
-            visibility: hidden !important;
-          }
-          #${id},
-          #${id} * {
-            visibility: visible !important;
-          }
-          #${id} {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 80mm !important;
-            max-width: 80mm !important;
-            margin: 0 !important;
-            padding: 3mm 4mm !important;
-            border: none !important;
-            box-shadow: none !important;
-            box-sizing: border-box !important;
-            overflow: hidden !important;
-            page-break-after: avoid !important;
-            break-after: avoid !important;
-            page-break-before: avoid !important;
-            break-before: avoid !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
       {/* Top Right Circled Token Number */}
       {data.tokenNumber && (
         <div className="absolute right-3 top-3 sm:right-4 sm:top-4">

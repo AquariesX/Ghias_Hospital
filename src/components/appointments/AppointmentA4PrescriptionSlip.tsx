@@ -3,6 +3,7 @@
 import React, { useRef } from "react";
 import { Printer, X } from "lucide-react";
 import GhiasHospitalLogo from "@/components/common/GhiasHospitalLogo";
+import { printHospitalDocument } from "@/lib/print-document";
 
 export interface PrescriptionMedicineItem {
   id?: string;
@@ -76,7 +77,10 @@ export default function AppointmentA4PrescriptionSlip({
   const componentRef = useRef<HTMLDivElement>(null);
 
   const handlePrint = () => {
-    window.print();
+    void printHospitalDocument({
+      element: componentRef.current,
+      format: "a4",
+    });
   };
 
   // Dynamic doctor credentials - strictly reflecting the selected doctor
@@ -142,66 +146,12 @@ export default function AppointmentA4PrescriptionSlip({
     <div
       ref={componentRef}
       id="a4-prescription-slip"
-      className="bg-white text-slate-950 w-full max-w-[210mm] min-h-[297mm] print:min-h-0 print:h-[296mm] print:max-h-[296mm] mx-auto p-[8mm_12mm_10mm_12mm] shadow-md print:shadow-none print:m-0 print:p-[6mm_10mm_6mm_10mm] font-sans flex flex-col justify-between box-border text-[13px] leading-normal print:overflow-hidden"
+      data-print-document="a4"
+      className="bg-white text-slate-950 w-full max-w-[210mm] min-h-[297mm] print:min-h-0 print:h-auto print:max-h-none mx-auto p-[8mm_12mm_10mm_12mm] shadow-md print:shadow-none print:m-0 print:p-0 font-sans flex flex-col justify-between box-border text-[13px] leading-normal print:overflow-visible"
       style={{
         boxSizing: "border-box",
       }}
     >
-      <style jsx global>{`
-        @media print {
-          @page {
-            size: A4 portrait;
-            margin: 0 !important;
-          }
-          html,
-          body {
-            width: 210mm !important;
-            height: 297mm !important;
-            max-height: 297mm !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            overflow: hidden !important;
-            background: #ffffff !important;
-          }
-          body * {
-            visibility: hidden !important;
-          }
-          #a4-prescription-slip,
-          #a4-prescription-slip * {
-            visibility: visible !important;
-          }
-          #a4-prescription-slip {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 210mm !important;
-            max-width: 210mm !important;
-            height: 296mm !important;
-            max-height: 296mm !important;
-            min-height: 0 !important;
-            margin: 0 !important;
-            padding: 6mm 10mm 6mm 10mm !important;
-            border: none !important;
-            box-shadow: none !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-            box-sizing: border-box !important;
-            overflow: hidden !important;
-            page-break-after: avoid !important;
-            break-after: avoid !important;
-            page-break-before: avoid !important;
-            break-before: avoid !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
       {/* Top Header Section */}
       <div className="w-full relative">
         {/* Prominent Header Token Number (Number Only, no 'Token #' text) */}

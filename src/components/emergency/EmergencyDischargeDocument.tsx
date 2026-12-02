@@ -235,7 +235,8 @@ export default function EmergencyDischargeDocument({
           }
           html,
           body {
-            width: 210mm !important;
+            width: auto !important;
+            height: auto !important;
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
@@ -251,6 +252,10 @@ export default function EmergencyDischargeDocument({
           #emergency-discharge-document {
             padding: 0 !important;
             margin: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            position: static !important;
+            transform: none !important;
           }
         }
       `}</style>

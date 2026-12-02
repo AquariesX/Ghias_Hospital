@@ -53,21 +53,99 @@ select option {
   direction: rtl;
 }
 
+/*
+ * Hospital print formats — use named pages so A4 and thermal do not share one
+ * global page size. Elements opt in via data-print-document + data-print-format
+ * (set by src/lib/print-document.ts during window.print()).
+ */
+@page a4-hospital {
+  size: A4 portrait;
+  /* Safe margins for typical laser non-printable areas (~5–8mm). */
+  margin: 8mm;
+}
+
+@page thermal-hospital {
+  size: 80mm auto;
+  margin: 2mm;
+}
+
+[data-print-document="a4"] {
+  page: a4-hospital;
+}
+
+[data-print-document="thermal"] {
+  page: thermal-hospital;
+}
+
 /* Print Rules for Hospital Documents */
 @media print {
-  @page {
-    margin: 0;
-  }
   html,
   body {
     background: #ffffff !important;
     color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+
   .no-print {
     display: none !important;
+  }
+
+  /*
+   * Isolate the active hospital document: hide all other direct body children
+   * so dashboard/modal chrome never appears and never constrains layout.
+   * The print helper reparents [data-print-document] under body first.
+   */
+  html[data-print-format] body > *:not([data-print-document]) {
+    display: none !important;
+  }
+
+  html[data-print-format="a4"] [data-print-document="a4"] {
+    display: flex !important;
+    flex-direction: column !important;
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+    zoom: normal !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html[data-print-format="thermal"] [data-print-document="thermal"] {
+    display: block !important;
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    border: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    zoom: normal !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }

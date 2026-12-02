@@ -30,6 +30,11 @@ import AppointmentPrintSlip, { AppointmentSlipData } from "@/components/appointm
 import FieldError from "@/components/ui/FieldError";
 import { isValidPakistaniMobile, PAKISTANI_PHONE_HINT } from "@/lib/phone";
 import { ageYearsFromDateOfBirth, isUuid } from "@/lib/id";
+import {
+  printHospitalDocument,
+  queryPrintDocument,
+  type HospitalPrintFormat,
+} from "@/lib/print-document";
 
 export type ServiceCategory = "OPD" | "ULTRASOUND" | "XRAY" | "LAB_TEST";
 
@@ -701,12 +706,19 @@ export default function AppointmentBookingWizard({
 
   // Handle print with auto-return back to appointment booking form
   const handlePrintAndReturn = () => {
-    const onAfterPrint = () => {
-      window.removeEventListener("afterprint", onAfterPrint);
-      resetForm();
-    };
-    window.addEventListener("afterprint", onAfterPrint);
-    window.print();
+    const isDiag =
+      successData?.serviceType?.includes("Ultrasound") ||
+      successData?.serviceType?.includes("X-Ray") ||
+      successData?.serviceType?.includes("Lab Test") ||
+      serviceCategory !== "OPD";
+    const format: HospitalPrintFormat = isDiag ? "thermal" : "a4";
+    void printHospitalDocument({
+      element: queryPrintDocument(format),
+      format,
+      onAfterPrint: () => {
+        resetForm();
+      },
+    });
   };
 
   // --------------------------------------------------------------------------
