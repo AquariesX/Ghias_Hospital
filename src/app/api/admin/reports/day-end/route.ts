@@ -19,6 +19,16 @@ export async function GET(request: NextRequest) {
     const doctorId = searchParams.get("doctorId")?.trim() || "";
     const admissionSource = searchParams.get("admissionSource")?.trim() || "";
     const status = searchParams.get("status")?.trim() || "";
+    const serviceCategoryParam = (
+      searchParams.get("serviceCategory")?.trim().toUpperCase() || ""
+    ) as "" | "OPD" | "ULTRASOUND" | "XRAY" | "LAB_TEST";
+    const serviceCategoryFilter =
+      serviceCategoryParam === "OPD" ||
+      serviceCategoryParam === "ULTRASOUND" ||
+      serviceCategoryParam === "XRAY" ||
+      serviceCategoryParam === "LAB_TEST"
+        ? serviceCategoryParam
+        : "";
 
     const targetDate = new Date(`${dateStr}T00:00:00.000Z`);
     const nextDay = new Date(`${dateStr}T23:59:59.999Z`);
@@ -143,34 +153,69 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    // Calculate unique patients seen on the day
-    const uniquePatientIds = new Set<string>();
-    appointments.forEach((a) => uniquePatientIds.add(a.patientId));
-    admissions.forEach((a) => uniquePatientIds.add(a.patientId));
-    discharges.forEach((d) => uniquePatientIds.add(d.patientId));
-
-    // Service category breakdown helper
-    const detectServiceCategory = (reason: string | null | undefined, deptName?: string): { category: "OPD" | "ULTRASOUND" | "XRAY" | "LAB_TEST"; label: string } => {
-      const r = (reason || "").toLowerCase();
-      const d = (deptName || "").toLowerCase();
-      if (r.startsWith("ultrasound:") || r.includes("ultrasound") || d.includes("ultrasound") || d.includes("radiology")) {
+    // Matches booking reason prefixes: "Ultrasound: …", "X-Ray: …", "Lab Test: …"
+    const detectServiceCategory = (
+      reason: string | null | undefined,
+      _deptName?: string
+    ): { category: "OPD" | "ULTRASOUND" | "XRAY" | "LAB_TEST"; label: string } => {
+      const r = (reason || "").toLowerCase().trim();
+      if (
+        r.startsWith("ultrasound:") ||
+        r.startsWith("ultrasound ") ||
+        r.startsWith("usg(") ||
+        r.startsWith("usg:")
+      ) {
         return { category: "ULTRASOUND", label: "Ultrasound" };
       }
-      if (r.startsWith("x-ray:") || r.startsWith("xray:") || r.includes("x-ray") || r.includes("xray") || d.includes("x-ray") || d.includes("xray")) {
+      if (
+        r.startsWith("x-ray:") ||
+        r.startsWith("xray:") ||
+        r.startsWith("x-ray ") ||
+        r.startsWith("x.ray")
+      ) {
         return { category: "XRAY", label: "X-Ray" };
       }
-      if (r.startsWith("lab test:") || r.startsWith("lab:") || r.includes("lab test") || d.includes("lab") || d.includes("pathology")) {
+      if (
+        r.startsWith("lab test:") ||
+        r.startsWith("lab:") ||
+        r.startsWith("lab test ") ||
+        r.startsWith("lab(") ||
+        r.startsWith("lab|")
+      ) {
+        return { category: "LAB_TEST", label: "Lab Test" };
+      }
+      // Legacy / free-text fallbacks (avoid classifying normal OPD notes as diagnostics)
+      if (/\bultrasound\b|\busg\b/.test(r)) {
+        return { category: "ULTRASOUND", label: "Ultrasound" };
+      }
+      if (/\bx[\s.-]?ray\b/.test(r)) {
+        return { category: "XRAY", label: "X-Ray" };
+      }
+      if (/\blab(\s+test)?\b|\bpathology\b|\bcbc\b/.test(r)) {
         return { category: "LAB_TEST", label: "Lab Test" };
       }
       return { category: "OPD", label: "OPD" };
     };
+
+    // Apply OPD / Ultrasound / X-Ray / Lab filter to appointment rows
+    const filteredAppointments = serviceCategoryFilter
+      ? appointments.filter(
+          (a) =>
+            detectServiceCategory(a.reason, a.department?.name).category ===
+            serviceCategoryFilter
+        )
+      : appointments;
+
+    // When a service type is selected, hide inpatient admissions from the day list
+    const filteredAdmissions = serviceCategoryFilter ? [] : admissions;
+    const filteredDischarges = serviceCategoryFilter ? [] : discharges;
 
     let opdFees = 0;
     let ultrasoundFees = 0;
     let xrayFees = 0;
     let labFees = 0;
 
-    for (const a of appointments) {
+    for (const a of filteredAppointments) {
       const { category } = detectServiceCategory(a.reason, a.department?.name);
       const fee = Number(a.consultationFee || 0);
       if (category === "ULTRASOUND") ultrasoundFees += fee;
@@ -179,13 +224,28 @@ export async function GET(request: NextRequest) {
       else opdFees += fee;
     }
 
-    const totalRevenue = Number(aptRevenueAgg._sum.consultationFee || 0) + Number(admRevenueAgg._sum.admissionFee || 0);
-    const totalExpenses = Number(expenseAgg._sum.amount || 0);
+    const filteredAppointmentFees = filteredAppointments.reduce(
+      (sum, a) => sum + Number(a.consultationFee || 0),
+      0
+    );
+    const admissionFeesTotal = serviceCategoryFilter
+      ? 0
+      : Number(admRevenueAgg._sum.admissionFee || 0);
+    const totalRevenue = filteredAppointmentFees + admissionFeesTotal;
+    const totalExpenses = serviceCategoryFilter
+      ? 0
+      : Number(expenseAgg._sum.amount || 0);
     const netTotal = totalRevenue - totalExpenses;
+
+    // Calculate unique patients for the (possibly filtered) day view
+    const uniquePatientIds = new Set<string>();
+    filteredAppointments.forEach((a) => uniquePatientIds.add(a.patientId));
+    filteredAdmissions.forEach((a) => uniquePatientIds.add(a.patientId));
+    filteredDischarges.forEach((d) => uniquePatientIds.add(d.patientId));
 
     // Doctor revenue & patient breakdown
     const doctorMap = new Map<string, { doctorName: string; specialization: string; appointmentCount: number; admissionCount: number; revenue: number }>();
-    for (const apt of appointments) {
+    for (const apt of filteredAppointments) {
       const docKey = apt.doctor.id;
       const existing = doctorMap.get(docKey) || {
         doctorName: `Dr. ${apt.doctor.firstName} ${apt.doctor.lastName}`,
@@ -198,7 +258,7 @@ export async function GET(request: NextRequest) {
       existing.revenue += Number(apt.consultationFee || 0);
       doctorMap.set(docKey, existing);
     }
-    for (const adm of admissions) {
+    for (const adm of filteredAdmissions) {
       if (adm.doctor) {
         const docKey = adm.doctor.id;
         const existing = doctorMap.get(docKey) || {
@@ -217,7 +277,7 @@ export async function GET(request: NextRequest) {
 
     // Department revenue & count breakdown
     const departmentMap = new Map<string, { departmentName: string; visitCount: number; revenue: number }>();
-    for (const apt of appointments) {
+    for (const apt of filteredAppointments) {
       const deptKey = apt.department.id;
       const existing = departmentMap.get(deptKey) || {
         departmentName: apt.department.name,
@@ -230,14 +290,16 @@ export async function GET(request: NextRequest) {
     }
     const departmentBreakdown = Array.from(departmentMap.values()).sort((a, b) => b.revenue - a.revenue);
 
-    // Expenses breakdown by category
+    // Expenses breakdown by category (hidden when filtering by service type)
     const expenseCategoryMap = new Map<string, { category: string; count: number; totalAmount: number }>();
-    for (const exp of expenses) {
-      const cat = exp.category;
-      const existing = expenseCategoryMap.get(cat) || { category: cat, count: 0, totalAmount: 0 };
-      existing.count += 1;
-      existing.totalAmount += Number(exp.amount || 0);
-      expenseCategoryMap.set(cat, existing);
+    if (!serviceCategoryFilter) {
+      for (const exp of expenses) {
+        const cat = exp.category;
+        const existing = expenseCategoryMap.get(cat) || { category: cat, count: 0, totalAmount: 0 };
+        existing.count += 1;
+        existing.totalAmount += Number(exp.amount || 0);
+        expenseCategoryMap.set(cat, existing);
+      }
     }
     const expenseCategoryBreakdown = Array.from(expenseCategoryMap.values()).sort((a, b) => b.totalAmount - a.totalAmount);
 
@@ -271,18 +333,19 @@ export async function GET(request: NextRequest) {
           doctorId: doctorId || "ALL",
           admissionSource: admissionSource || "ALL",
           status: status || "ALL",
+          serviceCategory: serviceCategoryFilter || "ALL",
         },
       },
       patientSummary: {
         totalUniquePatients: uniquePatientIds.size,
-        totalAppointments: appointments.length,
-        totalAdmissions: admissions.length,
-        totalDischarges: discharges.length,
+        totalAppointments: filteredAppointments.length,
+        totalAdmissions: filteredAdmissions.length,
+        totalDischarges: filteredDischarges.length,
       },
       financialSummary: {
         totalFees: totalRevenue,
-        appointmentFees: Number(aptRevenueAgg._sum.consultationFee || 0),
-        admissionFees: Number(admRevenueAgg._sum.admissionFee || 0),
+        appointmentFees: filteredAppointmentFees,
+        admissionFees: admissionFeesTotal,
         totalExpenses,
         netTotal,
         serviceBreakdown: {
@@ -290,14 +353,14 @@ export async function GET(request: NextRequest) {
           ultrasoundFees,
           xrayFees,
           labFees,
-          admissionFees: Number(admRevenueAgg._sum.admissionFee || 0),
+          admissionFees: admissionFeesTotal,
         },
       },
       doctorBreakdown,
       departmentBreakdown,
       expenseCategoryBreakdown,
       itemizedLedger: {
-        appointments: appointments.map((a) => {
+        appointments: filteredAppointments.map((a) => {
           const service = detectServiceCategory(a.reason, a.department.name);
           const created = new Date(a.createdAt);
           const pad = (n: number) => n.toString().padStart(2, "0");
@@ -337,7 +400,7 @@ export async function GET(request: NextRequest) {
             fee: Number(a.consultationFee || 0),
           };
         }),
-        admissions: admissions.map((adm) => {
+        admissions: filteredAdmissions.map((adm) => {
           const created = new Date(adm.createdAt);
           const pad = (n: number) => n.toString().padStart(2, "0");
           const formattedDateTime = `${created.getFullYear()}-${pad(created.getMonth() + 1)}-${pad(created.getDate())} ${pad(created.getHours())}:${pad(created.getMinutes())}:${pad(created.getSeconds())}`;
@@ -360,7 +423,7 @@ export async function GET(request: NextRequest) {
             fee: Number(adm.admissionFee || 0),
           };
         }),
-        discharges: discharges.map((d) => ({
+        discharges: filteredDischarges.map((d) => ({
           id: d.id,
           admissionNumber: d.admissionNumber,
           patientName: `${d.patient.firstName} ${d.patient.lastName}`,
@@ -369,7 +432,7 @@ export async function GET(request: NextRequest) {
           condition: d.dischargeCondition,
           outcome: d.outcome,
         })),
-        expenses: expenses.map((e) => ({
+        expenses: (serviceCategoryFilter ? [] : expenses).map((e) => ({
           id: e.id,
           title: e.title,
           category: e.category,

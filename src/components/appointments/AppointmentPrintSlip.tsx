@@ -114,12 +114,9 @@ export default function AppointmentPrintSlip({
       doctorNameEnglish: data.doctorName.startsWith("Dr")
         ? data.doctorName
         : `Dr. ${data.doctorName}`,
-      qualificationsEnglish:
-        data.qualificationsEnglish ||
-        (data.specialization ? `Consultant (${data.specialization})` : "M.B.B.S"),
-      designationEnglish:
-        data.designationEnglish ||
-        "Consultant Physician DHQ Hospital M.B.Din",
+      qualificationsEnglish: data.qualificationsEnglish || null,
+      specializationEnglish: data.specialization || null,
+      designationEnglish: data.designationEnglish || null,
       doctorNameUrdu: data.doctorNameUrdu,
       specializationUrdu: data.specializationUrdu,
       qualificationsUrdu: data.qualificationsUrdu,

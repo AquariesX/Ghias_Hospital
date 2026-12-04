@@ -937,3 +937,47 @@ model Expense {
   @@index([addedById])
 }
 
+/// Pathology / laboratory investigation catalog (source of truth for Lab Test bookings)
+model LabTest {
+  id             String   @id @default(uuid())
+  /// Display name shown in booking UI and printed slips
+  name           String
+  /// Lowercased trimmed name for case-insensitive uniqueness
+  nameNormalized String   @unique
+  /// Current catalog fee in PKR (historical appointments keep their booked fee snapshot)
+  fee            Decimal  @db.Decimal(10, 2)
+  isActive       Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([name])
+}
+
+/// Ultrasound / X-Ray imaging investigation category
+enum ImagingCategory {
+  ULTRASOUND
+  XRAY
+}
+
+/// Imaging investigation catalog (source of truth for Ultrasound & X-Ray bookings)
+model ImagingTest {
+  id             String          @id @default(uuid())
+  category       ImagingCategory
+  /// Display name shown in booking UI and printed slips
+  name           String
+  /// Lowercased trimmed name for case-insensitive uniqueness within category
+  nameNormalized String
+  /// Current catalog fee in PKR (historical appointments keep their booked fee snapshot)
+  fee            Decimal         @db.Decimal(10, 2)
+  isActive       Boolean         @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([category, nameNormalized])
+  @@index([category, isActive])
+  @@index([name])
+}
+

@@ -29,6 +29,7 @@ interface DayEndReportData {
       doctorId: string;
       admissionSource: string;
       status: string;
+      serviceCategory?: string;
     };
   };
   patientSummary: {
@@ -138,6 +139,8 @@ export default function DayEndReportClient() {
   const [doctorId, setDoctorId] = useState("");
   const [admissionSource, setAdmissionSource] = useState("");
   const [status, setStatus] = useState("");
+  /** OPD | ULTRASOUND | XRAY | LAB_TEST | "" (all) */
+  const [serviceCategory, setServiceCategory] = useState("");
 
   // Metadata dropdowns
   const [departmentsList, setDepartmentsList] = useState<Array<{ id: string; name: string }>>([]);
@@ -147,9 +150,23 @@ export default function DayEndReportClient() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reportData, setReportData] = useState<DayEndReportData | null>(null);
 
-  const dayEndFiltersRef = useRef({ reportDate, departmentId, doctorId, admissionSource, status });
+  const dayEndFiltersRef = useRef({
+    reportDate,
+    departmentId,
+    doctorId,
+    admissionSource,
+    status,
+    serviceCategory,
+  });
   useEffect(() => {
-    dayEndFiltersRef.current = { reportDate, departmentId, doctorId, admissionSource, status };
+    dayEndFiltersRef.current = {
+      reportDate,
+      departmentId,
+      doctorId,
+      admissionSource,
+      status,
+      serviceCategory,
+    };
   });
 
   const reportRef = useRef<HTMLDivElement>(null);
@@ -185,44 +202,99 @@ export default function DayEndReportClient() {
     loadMeta();
   }, []);
 
-  const fetchDayEndReport = useCallback(async () => {
-    const { reportDate: date, departmentId: deptId, doctorId: docId, admissionSource: source, status: st } =
-      dayEndFiltersRef.current;
+  const syncFiltersRef = useCallback(
+    (overrides?: {
+      reportDate?: string;
+      departmentId?: string;
+      doctorId?: string;
+      admissionSource?: string;
+      status?: string;
+      serviceCategory?: string;
+    }) => {
+      const next = {
+        reportDate,
+        departmentId,
+        doctorId,
+        admissionSource,
+        status,
+        serviceCategory,
+        ...overrides,
+      };
+      dayEndFiltersRef.current = next;
+      return next;
+    },
+    [
+      reportDate,
+      departmentId,
+      doctorId,
+      admissionSource,
+      status,
+      serviceCategory,
+    ]
+  );
 
-    setIsLoading(true);
-    setErrorMessage(null);
+  const fetchDayEndReport = useCallback(
+    async (overrides?: {
+      reportDate?: string;
+      departmentId?: string;
+      doctorId?: string;
+      admissionSource?: string;
+      status?: string;
+      serviceCategory?: string;
+    }) => {
+      const {
+        reportDate: date,
+        departmentId: deptId,
+        doctorId: docId,
+        admissionSource: source,
+        status: st,
+        serviceCategory: svc,
+      } = syncFiltersRef(overrides);
 
-    try {
-      const params = new URLSearchParams({ date });
-      if (deptId) params.set("departmentId", deptId);
-      if (docId) params.set("doctorId", docId);
-      if (source) params.set("admissionSource", source);
-      if (st) params.set("status", st);
+      setIsLoading(true);
+      setErrorMessage(null);
 
-      const res = await fetch(`/api/admin/reports/day-end?${params.toString()}`);
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to load Day End Report");
+      try {
+        const params = new URLSearchParams({ date });
+        if (deptId) params.set("departmentId", deptId);
+        if (docId) params.set("doctorId", docId);
+        if (source) params.set("admissionSource", source);
+        if (st) params.set("status", st);
+        if (svc) params.set("serviceCategory", svc);
+
+        const res = await fetch(
+          `/api/admin/reports/day-end?${params.toString()}`
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || "Failed to load Day End Report");
+        }
+
+        const data = await res.json();
+        setReportData(data);
+      } catch (err: unknown) {
+        setErrorMessage(getErrorMessage(err, "Failed to load Day End Report"));
+      } finally {
+        setIsLoading(false);
       }
-
-      const data = await res.json();
-      setReportData(data);
-    } catch (err: unknown) {
-      setErrorMessage(getErrorMessage(err, "Failed to load Day End Report"));
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    },
+    [syncFiltersRef]
+  );
 
   useEffect(() => {
-    queueMicrotask(() => {
-      void fetchDayEndReport();
-    });
-  }, [fetchDayEndReport]);
+    void fetchDayEndReport();
+    // Initial load only — later changes go through Filter / service-type select.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleApplyFilter = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchDayEndReport();
+    void fetchDayEndReport();
+  };
+
+  const handleServiceCategoryChange = (next: string) => {
+    setServiceCategory(next);
+    void fetchDayEndReport({ serviceCategory: next });
   };
   const [reportTitleCustom, setReportTitleCustom] = useState<string>("Day End Report");
   const [activeView, setActiveView] = useState<"SLIP" | "EXECUTIVE">("SLIP");
@@ -244,13 +316,34 @@ export default function DayEndReportClient() {
   }, [reportData]);
 
   const handleReset = () => {
-    setReportDate(new Date().toISOString().split("T")[0]);
+    const today = new Date().toISOString().split("T")[0];
+    setReportDate(today);
     setDepartmentId("");
     setDoctorId("");
     setAdmissionSource("");
     setStatus("");
-    setTimeout(() => fetchDayEndReport(), 0);
+    setServiceCategory("");
+    dayEndFiltersRef.current = {
+      reportDate: today,
+      departmentId: "",
+      doctorId: "",
+      admissionSource: "",
+      status: "",
+      serviceCategory: "",
+    };
+    void fetchDayEndReport();
   };
+
+  const serviceCategoryLabel =
+    serviceCategory === "OPD"
+      ? "OPD"
+      : serviceCategory === "ULTRASOUND"
+        ? "Ultrasound"
+        : serviceCategory === "XRAY"
+          ? "X-Ray"
+          : serviceCategory === "LAB_TEST"
+            ? "Lab Test"
+            : "All Services";
 
   const [isClosingModalOpen, setIsClosingModalOpen] = useState(false);
   const [closingRemarks, setClosingRemarks] = useState("");
@@ -303,6 +396,38 @@ export default function DayEndReportClient() {
     ? [
         ...reportData.itemizedLedger.appointments.map((a) => {
           const displayType = a.appointmentType || a.type || "OPD";
+          // Infer from visible appointment type first so Lab/USG/X-Ray never leak into OPD
+          const inferredCategory = (() => {
+            const t = displayType.toLowerCase();
+            if (
+              t.startsWith("lab") ||
+              t.includes("lab(") ||
+              t.includes("lab|") ||
+              t.includes("lab test")
+            ) {
+              return "LAB_TEST" as const;
+            }
+            if (t.startsWith("usg") || t.includes("ultrasound")) {
+              return "ULTRASOUND" as const;
+            }
+            if (
+              t.startsWith("x.ray") ||
+              t.startsWith("x-ray") ||
+              t.startsWith("xray") ||
+              t.includes("x.ray(")
+            ) {
+              return "XRAY" as const;
+            }
+            if (
+              a.serviceCategory === "LAB_TEST" ||
+              a.serviceCategory === "ULTRASOUND" ||
+              a.serviceCategory === "XRAY" ||
+              a.serviceCategory === "OPD"
+            ) {
+              return a.serviceCategory;
+            }
+            return "OPD" as const;
+          })();
           return {
             id: `apt-${a.id}`,
             mrNumber: a.mrNumber || "—",
@@ -311,7 +436,7 @@ export default function DayEndReportClient() {
             patientName: a.patientName,
             contactNo: a.contactNo || "0",
             appointmentType: displayType,
-            serviceCategory: a.serviceCategory || "OPD",
+            serviceCategory: inferredCategory,
             isAdmission: false,
             status: a.status,
             fee: Number(a.fee || 0),
@@ -333,7 +458,24 @@ export default function DayEndReportClient() {
       ].sort((a, b) => (a.dateTime || "").localeCompare(b.dateTime || ""))
     : [];
 
-  const totalFeeCollected = combinedPatientsList.reduce((acc, p) => acc + (p.fee || 0), 0);
+  // Client-side safety net: always honour the selected service type in the table + KPIs
+  const visiblePatientsList = serviceCategory
+    ? combinedPatientsList.filter((p) => {
+        if (serviceCategory === "OPD") {
+          return p.serviceCategory === "OPD";
+        }
+        return p.serviceCategory === serviceCategory;
+      })
+    : combinedPatientsList;
+
+  const totalFeeCollected = visiblePatientsList.reduce(
+    (acc, p) => acc + (p.fee || 0),
+    0
+  );
+  const visibleExpenses = serviceCategory
+    ? 0
+    : reportData?.financialSummary.totalExpenses || 0;
+  const visibleNetTotal = totalFeeCollected - visibleExpenses;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
@@ -498,7 +640,7 @@ export default function DayEndReportClient() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
               Closing Date
@@ -509,6 +651,23 @@ export default function DayEndReportClient() {
               onChange={(e) => setReportDate(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white text-xs font-medium"
             />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+              Service Type
+            </label>
+            <select
+              value={serviceCategory}
+              onChange={(e) => handleServiceCategoryChange(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white text-xs font-semibold"
+            >
+              <option value="">All Services</option>
+              <option value="OPD">OPD (Doctor Consultation)</option>
+              <option value="ULTRASOUND">Ultrasound</option>
+              <option value="XRAY">X-Ray</option>
+              <option value="LAB_TEST">Lab Test</option>
+            </select>
           </div>
 
           <div>
@@ -574,6 +733,12 @@ export default function DayEndReportClient() {
             </button>
           </div>
         </div>
+        {serviceCategory ? (
+          <p className="text-[11px] text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-2.5 py-1.5">
+            Showing <strong>{serviceCategoryLabel}</strong> revenue only — list and totals below
+            match this service type.
+          </p>
+        ) : null}
       </form>
 
       {/* Screen KPIs Bar (Always visible on screen, hidden when printing) */}
@@ -582,9 +747,11 @@ export default function DayEndReportClient() {
           <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">Total Patients</span>
             <div className="text-xl font-bold font-mono text-slate-900 mt-0.5">
-              {combinedPatientsList.length}
+              {visiblePatientsList.length}
             </div>
-            <span className="text-[10.5px] text-slate-400">Tokens &amp; Admissions</span>
+            <span className="text-[10.5px] text-slate-400">
+              {serviceCategory ? `${serviceCategoryLabel} visits` : "Tokens & Admissions"}
+            </span>
           </div>
 
           <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs">
@@ -593,26 +760,34 @@ export default function DayEndReportClient() {
               PKR {totalFeeCollected.toLocaleString()}
             </div>
             <span className="text-[10.5px] text-slate-400">
-              OPD, Diagnostics &amp; Inpatient
+              {serviceCategory
+                ? `${serviceCategoryLabel} fees`
+                : "OPD, Diagnostics & Inpatient"}
             </span>
           </div>
 
           <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">Total Expenses</span>
             <div className="text-xl font-bold font-mono text-rose-700 mt-0.5">
-              PKR {reportData.financialSummary.totalExpenses.toLocaleString()}
+              PKR {visibleExpenses.toLocaleString()}
             </div>
             <span className="text-[10.5px] text-slate-400">
-              {reportData.expenseCategoryBreakdown.reduce((acc, c) => acc + c.count, 0)} voucher(s)
+              {serviceCategory
+                ? "Excluded for service filter"
+                : `${reportData.expenseCategoryBreakdown.reduce((acc, c) => acc + c.count, 0)} voucher(s)`}
             </span>
           </div>
 
           <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-xs">
             <span className="text-[10px] font-bold text-slate-500 uppercase block">Net Day Total</span>
-            <div className={`text-xl font-bold font-mono mt-0.5 ${reportData.financialSummary.netTotal >= 0 ? "text-slate-900" : "text-rose-700"}`}>
-              PKR {reportData.financialSummary.netTotal.toLocaleString()}
+            <div className={`text-xl font-bold font-mono mt-0.5 ${visibleNetTotal >= 0 ? "text-slate-900" : "text-rose-700"}`}>
+              PKR {visibleNetTotal.toLocaleString()}
             </div>
-            <span className="text-[10.5px] text-slate-400">Revenue minus Expenses</span>
+            <span className="text-[10.5px] text-slate-400">
+              {serviceCategory
+                ? `${serviceCategoryLabel} revenue`
+                : "Revenue minus Expenses"}
+            </span>
           </div>
         </div>
       )}
@@ -702,14 +877,16 @@ export default function DayEndReportClient() {
                   </tr>
                 </thead>
                 <tbody>
-                  {combinedPatientsList.length === 0 ? (
+                  {visiblePatientsList.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="border border-black py-8 text-center text-slate-500 italic">
-                        No patient visits or admissions recorded for this closing date.
+                        {serviceCategory
+                          ? `No ${serviceCategoryLabel} visits recorded for this closing date.`
+                          : "No patient visits or admissions recorded for this closing date."}
                       </td>
                     </tr>
                   ) : (
-                    combinedPatientsList.map((p) => (
+                    visiblePatientsList.map((p) => (
                       <tr key={p.id} className="text-black">
                         <td className="border border-black px-1.5 py-0.5 font-mono text-left whitespace-nowrap">
                           {p.mrNumber}
@@ -739,7 +916,7 @@ export default function DayEndReportClient() {
                 <tfoot>
                   <tr className="border-t-2 border-black font-bold text-black">
                     <td colSpan={2} className="border border-black px-1.5 py-1 font-mono font-bold text-left">
-                      {combinedPatientsList.length} Total
+                      {visiblePatientsList.length} Total
                     </td>
                     <td colSpan={4} className="border border-black px-1.5 py-1"></td>
                     <td className="border border-black px-1.5 py-1 text-right font-mono font-bold">

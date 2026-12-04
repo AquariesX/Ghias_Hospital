@@ -100,14 +100,9 @@ export default function AppointmentPrintPageClient({
             doctorNameEnglish: apt.doctor.firstName.startsWith("Dr")
               ? `${apt.doctor.firstName} ${apt.doctor.lastName}`
               : `Dr. ${apt.doctor.firstName} ${apt.doctor.lastName}`,
-            qualificationsEnglish:
-              apt.doctor.qualifications ||
-              (apt.doctor.specialization
-                ? `Consultant (${apt.doctor.specialization})`
-                : "M.B.B.S  F.C.P.S (Medicine)"),
-            designationEnglish:
-              apt.doctor.designationEnglish ||
-              "Consultant Physician DHQ Hospital M.B.Din",
+            qualificationsEnglish: apt.doctor.qualifications || null,
+            specializationEnglish: apt.doctor.specialization || null,
+            designationEnglish: apt.doctor.designationEnglish || null,
             doctorNameUrdu: apt.doctor.nameUrdu,
             specializationUrdu: apt.doctor.specializationUrdu,
             qualificationsUrdu: apt.doctor.qualificationsUrdu,

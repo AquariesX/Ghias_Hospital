@@ -2,6 +2,8 @@ import "dotenv/config";
 import { UserRole, UserStatus } from "@prisma/client";
 import prisma from "../src/lib/prisma";
 import { hashPassword } from "../src/lib/password";
+import { ensureDefaultLabTests } from "../src/lib/lab-tests";
+import { ensureDefaultImagingTests } from "../src/lib/imaging-tests";
 
 async function main() {
   console.log("🌱 Seeding GIAS Hospital initial user accounts...");
@@ -100,6 +102,16 @@ async function main() {
     });
     console.log("✅ Updated dr.ahmed@giashospital.org with development password (Doctor@1234)");
   }
+
+  console.log("🧪 Seeding default laboratory test catalog...");
+  await ensureDefaultLabTests();
+  const labCount = await prisma.labTest.count();
+  console.log(`✅ Laboratory catalog ready (${labCount} tests)`);
+
+  console.log("🩻 Seeding default ultrasound / X-ray catalog...");
+  await ensureDefaultImagingTests();
+  const imagingCount = await prisma.imagingTest.count();
+  console.log(`✅ Imaging catalog ready (${imagingCount} investigations)`);
 
   console.log("🎉 Seeding completed successfully!");
 }

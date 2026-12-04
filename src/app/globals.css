@@ -60,7 +60,7 @@ select option {
  */
 @page a4-hospital {
   size: A4 portrait;
-  /* Safe margins for typical laser non-printable areas (~5–8mm). */
+  /* 8mm keeps lasers happy; content box is locked under the printable height. */
   margin: 8mm;
 }
 
@@ -89,7 +89,7 @@ select option {
     height: auto !important;
     min-height: 0 !important;
     max-height: none !important;
-    overflow: visible !important;
+    overflow: hidden !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -107,6 +107,13 @@ select option {
     display: none !important;
   }
 
+  /*
+   * Single A4 sheet only.
+   * Printable height with 8mm margins ≈ 281mm. Lock content to 272mm so
+   * Nastaliq metrics / sub-pixel rounding cannot spill onto page 2.
+   * Do NOT use break-inside:avoid on a near-full-page box — Chromium will
+   * push a 1px overflow onto a blank second sheet.
+   */
   html[data-print-format="a4"] [data-print-document="a4"] {
     display: flex !important;
     flex-direction: column !important;
@@ -115,17 +122,41 @@ select option {
     top: auto !important;
     width: 100% !important;
     max-width: none !important;
+    height: 272mm !important;
+    min-height: 0 !important;
+    max-height: 272mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+    transform: none !important;
+    zoom: normal !important;
+    page-break-before: avoid !important;
+    break-before: avoid !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html[data-print-format="a4"] [data-print-document="a4"] * {
+    box-sizing: border-box !important;
+  }
+
+  html[data-print-format="a4"] [data-print-document="a4"] .a4-print-body {
+    flex: 1 1 0 !important;
     min-height: 0 !important;
     height: auto !important;
     max-height: none !important;
-    margin: 0 !important;
-    box-shadow: none !important;
-    border-radius: 0 !important;
-    overflow: visible !important;
-    transform: none !important;
-    zoom: normal !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+    overflow: hidden !important;
+  }
+
+  html[data-print-format="a4"] [data-print-document="a4"] .a4-print-body > * {
+    min-height: 0 !important;
+    overflow: hidden !important;
   }
 
   html[data-print-format="thermal"] [data-print-document="thermal"] {

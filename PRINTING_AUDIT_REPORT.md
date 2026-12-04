@@ -164,3 +164,51 @@ Playwright is not a project dependency; Chromium headless print was used instead
 ## Design preservation
 
 Consultation sheet branding, bilingual headings, MR/token/patient blocks, clinical/vitals/advice areas, signature/stamp, and footer contacts were **not redesigned**—only print CSS/isolation and the print entry helper changed.
+
+---
+
+## Update — 2026-12-04: Bottom whitespace + two-page PDF
+
+### Root cause — excessive bottom whitespace
+
+Print CSS set the A4 slip to `height: auto` / `min-height: 0`, so the flex column collapsed to content height. The footer followed the content mid-page, leaving a large empty band between the footer and the bottom of the A4 sheet (inside the printable area).
+
+### Root cause — second page (1/2)
+
+Stacked fixed minimum heights inside the body (`min-h-[168mm]` body + `min-h-[120mm]` writing pad + signature block + tall Nastaliq header/logo) could push total content past the printable content box (`297mm − 2 × page margin`). Chromium then spilled a fractional overflow onto page 2. Design redesign alone did not change this geometry.
+
+### Fix applied
+
+| Change | Detail |
+| --- | --- |
+| `@page a4-hospital` margin | `8mm` → `6mm` (footer closer to paper edge; content box = **285mm**) |
+| Print document box | Locked to `height/min/max: 285mm` with `overflow: hidden` and break-avoid |
+| Vertical layout | Flex column: header/patient/footer `shrink-0`; body `.a4-print-body` `flex: 1` fills remainder |
+| Nested min-heights | Removed print-forcing `168mm` / `120mm` / `48mm` mins; writing + advise expand via flex |
+| Screen preview | Still `h/min-h: 297mm` for on-screen A4 preview |
+
+### Files modified (this update)
+
+- `src/app/globals.css`
+- `src/components/appointments/AppointmentA4PrescriptionSlip.tsx`
+- `PRINTING_AUDIT_REPORT.md`
+
+### Verified sample PDF
+
+- File: `tmp-print-samples/ghias-a4-single-page-sample.pdf`
+- **Page count: 1** (`/Count 1`, one `/Type /Page`)
+- **MediaBox: ≈ 210 × 297 mm** (A4 portrait)
+- `npm run lint`, `npx tsc --noEmit`, `npm run build` — pass
+
+### Before → after
+
+| | Before | After |
+| --- | --- | --- |
+| Page count | Often 1/2 | Exactly 1 |
+| Footer position | Mid/lower content; large blank below | Anchored at bottom of content box; ~6mm page margin only |
+| Writing area | Fixed mins, uneven fill | Flex-fills remaining vertical space |
+| Clinical column | Fixed mins | Stretches with body; divider spans full body height |
+
+### Remaining physical printer tests
+
+Confirm on HP LaserJet / Edge: single sheet, footer near bottom, no clip, scale 100%, paper A4.

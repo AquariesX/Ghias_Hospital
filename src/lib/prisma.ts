@@ -3,8 +3,8 @@ import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 
-// Schema revision token to force-reload PrismaClient in dev when schema changes
-const SCHEMA_REVISION = "2026-09-11-v4-emergency-triage";
+// Bump whenever Prisma models change so the hot-reload singleton is discarded.
+const SCHEMA_REVISION = "2026-12-04-v6b-imaging-test-catalog-fix";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -12,52 +12,80 @@ const globalForPrisma = globalThis as unknown as {
   schemaRevision: string | undefined;
 };
 
-// Discard stale in-memory client if schema was regenerated during active dev session
-if (
-  process.env.NODE_ENV !== "production" &&
-  globalForPrisma.schemaRevision !== SCHEMA_REVISION
-) {
+const connectionString =
+  process.env.DATABASE_URL ||
+  "postgresql://postgres:postgres@localhost:5432/gias_hospital_db?sslmode=disable";
+
+function createPrismaClient(): PrismaClient {
+  const pool =
+    globalForPrisma.pgPool ??
+    new Pool({
+      connectionString,
+      ssl:
+        process.env.DATABASE_URL &&
+        !process.env.DATABASE_URL.includes("localhost") &&
+        !process.env.DATABASE_URL.includes("127.0.0.1")
+          ? { rejectUnauthorized: false }
+          : false,
+    });
+
+  globalForPrisma.pgPool = pool;
+
+  const adapter = new PrismaPg(pool);
+  return new PrismaClient({
+    adapter,
+    log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+  });
+}
+
+function clientHasCatalogDelegates(client: PrismaClient | undefined): boolean {
+  if (!client) return false;
+  const c = client as { labTest?: unknown; imagingTest?: unknown };
+  return (
+    typeof c.labTest !== "undefined" && typeof c.imagingTest !== "undefined"
+  );
+}
+
+function discardPrismaClient(): void {
   if (globalForPrisma.prisma) {
     try {
-      globalForPrisma.prisma.$disconnect();
+      void globalForPrisma.prisma.$disconnect();
     } catch {
       // ignore
     }
   }
   globalForPrisma.prisma = undefined;
-  globalForPrisma.schemaRevision = SCHEMA_REVISION;
 }
 
-// Fallback connection string for build-time static evaluation
-const connectionString =
-  process.env.DATABASE_URL ||
-  "postgresql://postgres:postgres@localhost:5432/gias_hospital_db?sslmode=disable";
+/**
+ * Always return a PrismaClient that includes LabTest + ImagingTest.
+ * Recreates the singleton when the schema revision changes or delegates are missing.
+ */
+export function getPrisma(): PrismaClient {
+  if (
+    globalForPrisma.prisma &&
+    globalForPrisma.schemaRevision === SCHEMA_REVISION &&
+    clientHasCatalogDelegates(globalForPrisma.prisma)
+  ) {
+    return globalForPrisma.prisma;
+  }
 
-const pool =
-  globalForPrisma.pgPool ??
-  new Pool({
-    connectionString,
-    ssl:
-      process.env.DATABASE_URL &&
-      !process.env.DATABASE_URL.includes("localhost") &&
-      !process.env.DATABASE_URL.includes("127.0.0.1")
-        ? { rejectUnauthorized: false }
-        : false,
-  });
+  discardPrismaClient();
+  const client = createPrismaClient();
 
-const adapter = new PrismaPg(pool);
+  if (!clientHasCatalogDelegates(client)) {
+    // Generated client is stale in this Node process — usually fixed by restarting `next dev`.
+    throw new Error(
+      "Prisma client is missing LabTest/ImagingTest. Run `npx prisma generate` and restart the Next.js server."
+    );
+  }
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    adapter,
-    log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
-  });
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-  globalForPrisma.pgPool = pool;
+  globalForPrisma.prisma = client;
   globalForPrisma.schemaRevision = SCHEMA_REVISION;
+  return client;
 }
 
+const prisma = getPrisma();
+
+export { prisma };
 export default prisma;

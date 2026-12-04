@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -23,10 +23,11 @@ import {
   Layers,
   TestTube2,
   DollarSign,
-  FileText,
   RefreshCw,
 } from "lucide-react";
 import AppointmentPrintSlip, { AppointmentSlipData } from "@/components/appointments/AppointmentPrintSlip";
+import LabTestMultiSelect from "@/components/appointments/LabTestMultiSelect";
+import ImagingTestMultiSelect from "@/components/appointments/ImagingTestMultiSelect";
 import FieldError from "@/components/ui/FieldError";
 import { isValidPakistaniMobile, PAKISTANI_PHONE_HINT } from "@/lib/phone";
 import { ageYearsFromDateOfBirth, isUuid } from "@/lib/id";
@@ -35,6 +36,16 @@ import {
   queryPrintDocument,
   type HospitalPrintFormat,
 } from "@/lib/print-document";
+import {
+  formatLabTestNamesFromCatalog,
+  sumFeesForLabTests,
+  type LabTestDto,
+} from "@/lib/lab-tests-shared";
+import {
+  formatImagingTestNamesFromCatalog,
+  sumFeesForImagingTests,
+  type ImagingTestDto,
+} from "@/lib/imaging-tests-shared";
 
 export type ServiceCategory = "OPD" | "ULTRASOUND" | "XRAY" | "LAB_TEST";
 
@@ -57,41 +68,6 @@ function resolveDepartmentId(doc: {
   if (doc.department?.id && isUuid(doc.department.id)) return doc.department.id;
   return undefined;
 }
-
-const DIAGNOSTIC_PRESETS: Record<"ULTRASOUND" | "XRAY" | "LAB_TEST", Array<{ name: string; fee: number }>> = {
-  ULTRASOUND: [
-    { name: "Abdomen Ultrasound", fee: 1500 },
-    { name: "Pelvic Ultrasound", fee: 1500 },
-    { name: "KUB Ultrasound", fee: 1500 },
-    { name: "Obstetric / Pregnancy USG", fee: 1500 },
-    { name: "Doppler Ultrasound", fee: 3000 },
-    { name: "Thyroid Ultrasound", fee: 2000 },
-    { name: "Breast Ultrasound", fee: 2000 },
-    { name: "Soft Tissue Ultrasound", fee: 1500 },
-  ],
-  XRAY: [
-    { name: "Chest PA View", fee: 1000 },
-    { name: "Spine AP & Lateral", fee: 1500 },
-    { name: "Pelvis AP View", fee: 1000 },
-    { name: "Extremity (Arm / Leg / Foot)", fee: 1000 },
-    { name: "X-Ray Skull AP/Lat", fee: 1200 },
-    { name: "X-Ray Abdomen Plain", fee: 1000 },
-    { name: "X-Ray Knee Joint", fee: 1000 },
-  ],
-  LAB_TEST: [
-    { name: "CBC (Complete Blood Count)", fee: 600 },
-    { name: "Blood Sugar Fasting / Random", fee: 200 },
-    { name: "LFT (Liver Function Test)", fee: 1500 },
-    { name: "RFT / Serum Creatinine & Urea", fee: 1000 },
-    { name: "Urine Complete Examination (R/E)", fee: 400 },
-    { name: "Lipid Profile", fee: 1600 },
-    { name: "Serum Uric Acid", fee: 500 },
-    { name: "Typhoid / Widal Test", fee: 700 },
-    { name: "Hepatitis B & C Screening", fee: 1200 },
-    { name: "HbA1c (Glycated Hemoglobin)", fee: 1200 },
-    { name: "Serum Electrolytes", fee: 1200 },
-  ],
-};
 
 interface Doctor {
   id: string;
@@ -171,8 +147,18 @@ export default function AppointmentBookingWizard({
 
   // Service Selection: OPD | ULTRASOUND | XRAY | LAB_TEST
   const [serviceCategory, setServiceCategory] = useState<ServiceCategory>("OPD");
-  const [testName, setTestName] = useState<string>("Abdomen Ultrasound");
-  const [testFee, setTestFee] = useState<string>("1500");
+  const [testName, setTestName] = useState<string>("");
+  const [testFee, setTestFee] = useState<string>("0");
+  /** Multi-select lab investigations (IDs from PostgreSQL LabTest catalog). */
+  const [selectedLabTestIds, setSelectedLabTestIds] = useState<string[]>([]);
+  const [labTestCatalog, setLabTestCatalog] = useState<LabTestDto[]>([]);
+  const [labCatalogLoading, setLabCatalogLoading] = useState(false);
+  const labTestCatalogRef = useRef<LabTestDto[]>([]);
+  /** Multi-select ultrasound / X-ray investigations (IDs from ImagingTest catalog). */
+  const [selectedImagingIds, setSelectedImagingIds] = useState<string[]>([]);
+  const [imagingCatalog, setImagingCatalog] = useState<ImagingTestDto[]>([]);
+  const [imagingCatalogLoading, setImagingCatalogLoading] = useState(false);
+  const imagingCatalogRef = useRef<ImagingTestDto[]>([]);
 
   // Doctor & Department State
   const [departments, setDepartments] = useState<Department[]>(initialDepartments);
@@ -186,11 +172,6 @@ export default function AppointmentBookingWizard({
   const [appointmentDate, setAppointmentDate] = useState<string>(() => karachiDateString(0));
   const [appointmentType, setAppointmentType] = useState<"REGULAR" | "FOLLOW_UP" | "EMERGENCY">("REGULAR");
   const [reason, setReason] = useState<string>("");
-
-  // Live Patient Search Dropdown
-  const [patientMatches, setPatientMatches] = useState<PatientSearchMatch[]>([]);
-  const [isSearchingPatients, setIsSearchingPatients] = useState(false);
-  const [showPatientDropdown, setShowPatientDropdown] = useState(false);
 
   // Submission & Success
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -340,73 +321,113 @@ export default function AppointmentBookingWizard({
     }
   }, [doctorFees.active, serviceCategory]);
 
+  // Load laboratory catalog when Lab Test is selected (PostgreSQL source of truth)
+  useEffect(() => {
+    if (serviceCategory !== "LAB_TEST") return;
+    let cancelled = false;
+
+    const load = async () => {
+      setLabCatalogLoading(true);
+      try {
+        const res = await fetch("/api/lab-tests");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.tests)) {
+          const tests = data.tests as LabTestDto[];
+          labTestCatalogRef.current = tests;
+          setLabTestCatalog(tests);
+        }
+      } catch {
+        // Keep previous catalog on network failure
+      } finally {
+        if (!cancelled) setLabCatalogLoading(false);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [serviceCategory]);
+
+  // Load ultrasound / X-ray catalog when imaging service is selected
+  useEffect(() => {
+    if (serviceCategory !== "ULTRASOUND" && serviceCategory !== "XRAY") return;
+    let cancelled = false;
+
+    const load = async () => {
+      setImagingCatalogLoading(true);
+      try {
+        const res = await fetch(
+          `/api/imaging-tests?category=${serviceCategory}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.tests)) {
+          const tests = data.tests as ImagingTestDto[];
+          imagingCatalogRef.current = tests;
+          setImagingCatalog(tests);
+        }
+      } catch {
+        // Keep previous catalog on network failure
+      } finally {
+        if (!cancelled) setImagingCatalogLoading(false);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [serviceCategory]);
+
   // Handle service category switch
   const handleSelectServiceCategory = (cat: ServiceCategory) => {
     setServiceCategory(cat);
-    if (cat === "ULTRASOUND") {
-      setTestName(DIAGNOSTIC_PRESETS.ULTRASOUND[0].name);
-      setTestFee(String(DIAGNOSTIC_PRESETS.ULTRASOUND[0].fee));
-    } else if (cat === "XRAY") {
-      setTestName(DIAGNOSTIC_PRESETS.XRAY[0].name);
-      setTestFee(String(DIAGNOSTIC_PRESETS.XRAY[0].fee));
-    } else if (cat === "LAB_TEST") {
-      setTestName(DIAGNOSTIC_PRESETS.LAB_TEST[0].name);
-      setTestFee(String(DIAGNOSTIC_PRESETS.LAB_TEST[0].fee));
+    setSelectedLabTestIds([]);
+    setSelectedImagingIds([]);
+    setTestName("");
+    setTestFee("0");
+  };
+
+  const handleLabCatalogChange = (nextCatalog: LabTestDto[]) => {
+    labTestCatalogRef.current = nextCatalog;
+    setLabTestCatalog(nextCatalog);
+  };
+
+  const handleLabTestsChange = (nextIds: string[]) => {
+    const catalog = labTestCatalogRef.current;
+    setSelectedLabTestIds(nextIds);
+    setTestName(formatLabTestNamesFromCatalog(catalog, nextIds));
+    setTestFee(String(sumFeesForLabTests(catalog, nextIds)));
+    if (nextIds.length > 0) {
+      setFieldErrors((prev) => {
+        if (!prev.testName) return prev;
+        const next = { ...prev };
+        delete next.testName;
+        return next;
+      });
     }
   };
 
-  // Live patient search as user types name or phone
-  useEffect(() => {
-    const query = patientName.trim();
-    if (selectedPatientId || query.length < 2) {
-      queueMicrotask(() => {
-        setPatientMatches([]);
-        setShowPatientDropdown(false);
+  const handleImagingCatalogChange = (nextCatalog: ImagingTestDto[]) => {
+    imagingCatalogRef.current = nextCatalog;
+    setImagingCatalog(nextCatalog);
+  };
+
+  const handleImagingTestsChange = (nextIds: string[]) => {
+    const catalog = imagingCatalogRef.current;
+    setSelectedImagingIds(nextIds);
+    setTestName(formatImagingTestNamesFromCatalog(catalog, nextIds));
+    setTestFee(String(sumFeesForImagingTests(catalog, nextIds)));
+    if (nextIds.length > 0) {
+      setFieldErrors((prev) => {
+        if (!prev.testName) return prev;
+        const next = { ...prev };
+        delete next.testName;
+        return next;
       });
-      return;
     }
-
-    const timer = setTimeout(async () => {
-      try {
-        setIsSearchingPatients(true);
-        const res = await fetch(`/api/patients?search=${encodeURIComponent(query)}&limit=5`);
-        if (res.ok) {
-          const data = await res.json();
-          const items: PatientSearchMatch[] = data.data || data.patients || [];
-          setPatientMatches(items);
-          setShowPatientDropdown(items.length > 0);
-        }
-      } catch {
-        // ignore live search network errors
-      } finally {
-        setIsSearchingPatients(false);
-      }
-    }, 280);
-
-    return () => clearTimeout(timer);
-  }, [patientName, selectedPatientId]);
-
-  // Select an existing patient from autocomplete
-  const handleSelectExistingPatient = (p: PatientSearchMatch) => {
-    setSelectedPatientId(p.id);
-    setPatientName(`${p.firstName} ${p.lastName}`);
-    setPatientPhone(p.phone);
-    const mr = p.mrNumber || p.patientNumber;
-    setSelectedPatientMR(mr);
-    setPatientMR(mr);
-    if (p.dateOfBirth) {
-      const a = ageYearsFromDateOfBirth(p.dateOfBirth);
-      if (a !== null) setPatientAge(String(a));
-    }
-    if (p.gender === "MALE" || p.gender === "FEMALE" || p.gender === "OTHER") {
-      setPatientGender(p.gender);
-    }
-    if (p.address) setPatientAddress(p.address);
-    if (p.relationType) setPatientRelationType(p.relationType);
-    if (p.relatedPersonName) setPatientGuardianName(p.relatedPersonName);
-
-    setMrLookupStatus({ found: true, message: `Registered patient verified: ${p.firstName} ${p.lastName}` });
-    setShowPatientDropdown(false);
   };
 
   const handleClearSelectedPatient = () => {
@@ -532,8 +553,19 @@ export default function AppointmentBookingWizard({
       nextFieldErrors.fee = ["Consultation fee must be a valid non-negative number."];
     }
 
-    if (isDiag && !testName.trim()) {
-      nextFieldErrors.testName = ["Please enter or select a test/investigation name."];
+    if (serviceCategory === "LAB_TEST" && selectedLabTestIds.length === 0) {
+      nextFieldErrors.testName = ["Please select at least one laboratory test."];
+    } else if (
+      (serviceCategory === "ULTRASOUND" || serviceCategory === "XRAY") &&
+      selectedImagingIds.length === 0
+    ) {
+      nextFieldErrors.testName = [
+        `Please select at least one ${
+          serviceCategory === "ULTRASOUND" ? "ultrasound" : "X-ray"
+        } investigation.`,
+      ];
+    } else if (isDiag && !testName.trim()) {
+      nextFieldErrors.testName = ["Please select a test/investigation."];
     }
 
     if (isDiag && (isNaN(Number(testFee)) || Number(testFee) < 0)) {
@@ -580,8 +612,18 @@ export default function AppointmentBookingWizard({
               ? "Lab Test"
               : "OPD";
 
+      const resolvedTestName =
+        serviceCategory === "LAB_TEST"
+          ? formatLabTestNamesFromCatalog(labTestCatalog, selectedLabTestIds)
+          : serviceCategory === "ULTRASOUND" || serviceCategory === "XRAY"
+            ? formatImagingTestNamesFromCatalog(
+                imagingCatalog,
+                selectedImagingIds
+              )
+            : testName.trim();
+
       const finalReason = isDiag
-        ? `${catLabel}: ${testName.trim()}`
+        ? `${catLabel}: ${resolvedTestName}`
         : reason.trim() || "Doctor Consultation";
 
       const payload = {
@@ -599,7 +641,7 @@ export default function AppointmentBookingWizard({
         appointmentDate,
         reason: finalReason,
         serviceCategory,
-        testName: isDiag ? testName.trim() : null,
+        testName: isDiag ? resolvedTestName : null,
         fee: effectiveFeeNum,
         appointmentType: isDiag ? "REGULAR" : appointmentType,
         isEmergency: !isDiag && appointmentType === "EMERGENCY",
@@ -683,8 +725,10 @@ export default function AppointmentBookingWizard({
     setAppointmentDate(todayStr);
     setReason("");
     setServiceCategory("OPD");
-    setTestName("Abdomen Ultrasound");
-    setTestFee("1500");
+    setTestName("");
+    setTestFee("0");
+    setSelectedLabTestIds([]);
+    setSelectedImagingIds([]);
     setSuccessData(null);
     setSubmitError(null);
     setFieldErrors({});
@@ -931,8 +975,8 @@ export default function AppointmentBookingWizard({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Patient Name with Autocomplete */}
-            <div className="relative">
+            {/* Patient Name */}
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Patient Name <span className="text-rose-500">*</span>
               </label>
@@ -952,42 +996,10 @@ export default function AppointmentBookingWizard({
                 />
               </div>
               <FieldError name="patientName" errors={fieldErrors} />
-
-              {/* Autocomplete Dropdown */}
-              {showPatientDropdown && patientMatches.length > 0 && (
-                <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden">
-                  <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider flex justify-between items-center">
-                    <span>Matching Registered Patients</span>
-                    {isSearchingPatients && <span className="text-teal-600 animate-pulse">Searching...</span>}
-                  </div>
-                  <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
-                    {patientMatches.map((match) => (
-                      <button
-                        key={match.id}
-                        type="button"
-                        onClick={() => handleSelectExistingPatient(match)}
-                        className="w-full text-left px-3 py-2 text-xs hover:bg-teal-50 flex items-center justify-between group transition cursor-pointer"
-                      >
-                        <div>
-                          <p className="font-bold text-slate-900 group-hover:text-teal-900">
-                            {match.firstName} {match.lastName}
-                          </p>
-                          <p className="text-slate-500 text-[11px] font-mono">
-                            Phone: {match.phone}
-                          </p>
-                        </div>
-                        <span className="font-mono text-[10px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded group-hover:bg-teal-100 group-hover:text-teal-800">
-                          {match.mrNumber || match.patientNumber}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Phone Number */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Phone Number <span className="text-rose-500">*</span>
               </label>
@@ -1011,28 +1023,29 @@ export default function AppointmentBookingWizard({
           </div>
 
           {/* Patient Demographics: Age & Gender */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 relative z-0">
             {/* Age */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Patient Age
               </label>
               <div className="relative">
                 <input
                   type="text"
+                  inputMode="numeric"
                   placeholder="e.g. 25"
                   value={patientAge}
                   onChange={(e) => setPatientAge(e.target.value)}
                   className="w-full text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white pr-14"
                 />
-                <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-medium pointer-events-none">
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-medium pointer-events-none">
                   Years
                 </span>
               </div>
             </div>
 
             {/* Gender */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Gender
               </label>
@@ -1051,11 +1064,11 @@ export default function AppointmentBookingWizard({
           {/* Patient Demographics: S/o D/o W/o (Guardian) & Address */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* S/o D/o W/o Guardian Name */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 S/o D/o W/o (Relation & Relative Name)
               </label>
-              <div className="flex gap-2">
+              <div className="flex gap-2 min-w-0">
                 <select
                   value={patientRelationType}
                   onChange={(e) => setPatientRelationType(e.target.value)}
@@ -1071,13 +1084,13 @@ export default function AppointmentBookingWizard({
                   placeholder="Father / Husband / Guardian Name"
                   value={patientGuardianName}
                   onChange={(e) => setPatientGuardianName(e.target.value)}
-                  className="flex-1 text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
+                  className="min-w-0 flex-1 text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
                 />
               </div>
             </div>
 
             {/* Address / VPO */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Patient Address
               </label>
@@ -1085,7 +1098,7 @@ export default function AppointmentBookingWizard({
                 type="text"
                 value={patientAddress}
                 onChange={(e) => setPatientAddress(e.target.value)}
-                className="w-full text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
+                className="w-full min-w-0 text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
               />
             </div>
           </div>
@@ -1486,54 +1499,54 @@ export default function AppointmentBookingWizard({
               </span>
             </div>
 
-            {/* Test / Investigation Name Input */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Investigation / Test Name <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <FileText className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  required
-                  placeholder={`e.g. ${serviceCategory === "ULTRASOUND" ? "Abdomen Ultrasound" : serviceCategory === "XRAY" ? "Chest PA View" : "Complete Blood Count (CBC)"}`}
-                  value={testName}
-                  onChange={(e) => setTestName(e.target.value)}
-                  className="w-full text-sm font-bold pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
+            {/* Lab / Ultrasound / X-Ray: searchable multi-select + Add New */}
+            {serviceCategory === "LAB_TEST" ? (
+              <div>
+                <LabTestMultiSelect
+                  catalog={labTestCatalog}
+                  selectedIds={selectedLabTestIds}
+                  onChange={handleLabTestsChange}
+                  onCatalogChange={handleLabCatalogChange}
+                  loading={labCatalogLoading}
+                  error={Boolean(fieldErrors.testName?.length)}
                 />
+                <FieldError name="testName" errors={fieldErrors} />
+                <p className="mt-2 text-sm font-semibold text-emerald-800">
+                  Total Laboratory Fee:{" "}
+                  <span className="font-mono font-black">
+                    PKR{" "}
+                    {sumFeesForLabTests(
+                      labTestCatalog,
+                      selectedLabTestIds
+                    ).toLocaleString()}
+                  </span>
+                </p>
               </div>
-
-              {/* 1-Click Popular Presets */}
-              <div className="mt-2.5">
-                <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block mb-1.5">
-                  Popular {serviceCategory === "ULTRASOUND" ? "Ultrasound" : serviceCategory === "XRAY" ? "X-Ray" : "Lab"} Presets (1-Click Fill):
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {(DIAGNOSTIC_PRESETS[serviceCategory] || []).map((preset) => {
-                    const isPicked = testName.toLowerCase() === preset.name.toLowerCase();
-                    return (
-                      <button
-                        key={preset.name}
-                        type="button"
-                        onClick={() => {
-                          setTestName(preset.name);
-                          setTestFee(String(preset.fee));
-                        }}
-                        className={`text-xs px-2.5 py-1 rounded-md font-semibold border transition flex items-center gap-1.5 cursor-pointer ${isPicked
-                          ? "bg-teal-700 text-white border-teal-700 shadow-2xs"
-                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300"
-                          }`}
-                      >
-                        <span>{preset.name}</span>
-                        <span className={`text-[10.5px] font-mono font-bold ${isPicked ? "text-teal-200" : "text-emerald-700"}`}>
-                          PKR {preset.fee}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+            ) : (
+              <div>
+                <ImagingTestMultiSelect
+                  category={serviceCategory === "XRAY" ? "XRAY" : "ULTRASOUND"}
+                  catalog={imagingCatalog}
+                  selectedIds={selectedImagingIds}
+                  onChange={handleImagingTestsChange}
+                  onCatalogChange={handleImagingCatalogChange}
+                  loading={imagingCatalogLoading}
+                  error={Boolean(fieldErrors.testName?.length)}
+                />
+                <FieldError name="testName" errors={fieldErrors} />
+                <p className="mt-2 text-sm font-semibold text-emerald-800">
+                  Total{" "}
+                  {serviceCategory === "XRAY" ? "X-Ray" : "Ultrasound"} Fee:{" "}
+                  <span className="font-mono font-black">
+                    PKR{" "}
+                    {sumFeesForImagingTests(
+                      imagingCatalog,
+                      selectedImagingIds
+                    ).toLocaleString()}
+                  </span>
+                </p>
               </div>
-            </div>
+            )}
 
             {/* Fee Input & Attending Doctor Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">

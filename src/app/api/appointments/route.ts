@@ -61,11 +61,12 @@ const createAppointmentSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Please select a valid appointment date (YYYY-MM-DD)")
     .optional(),
   appointmentTime: z.string().optional(),
-  reason: z.preprocess(emptyToNull, z.string().max(500).optional().nullable()),
+  // Multi-select lab bookings join several test names into reason/testName.
+  reason: z.preprocess(emptyToNull, z.string().max(2000).optional().nullable()),
   fee: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
   customFee: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
   serviceCategory: z.preprocess(emptyToNull, z.string().optional().nullable()),
-  testName: z.preprocess(emptyToNull, z.string().max(255).optional().nullable()),
+  testName: z.preprocess(emptyToNull, z.string().max(2000).optional().nullable()),
   notes: z.preprocess(emptyToNull, z.string().max(1000).optional().nullable()),
   isEmergency: z.boolean().optional().default(false),
   emergencyPriority: z.nativeEnum(EmergencyPriority).optional().nullable(),

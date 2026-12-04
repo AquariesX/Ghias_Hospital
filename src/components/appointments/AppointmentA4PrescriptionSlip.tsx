@@ -16,12 +16,11 @@ export interface PrescriptionMedicineItem {
 }
 
 export interface DoctorSlipTemplate {
-  // English credentials
   doctorNameEnglish: string;
   qualificationsEnglish?: string | null;
   designationEnglish?: string | null;
+  specializationEnglish?: string | null;
 
-  // Urdu credentials
   doctorNameUrdu?: string | null;
   specializationUrdu?: string | null;
   qualificationsUrdu?: string | null;
@@ -33,7 +32,7 @@ export interface PatientSlipDetails {
   patientNumber?: string | null;
   fullName: string;
   guardianName?: string | null;
-  relationType?: string | null; // S/O, D/O, W/O, Guardian
+  relationType?: string | null;
   age?: string | number | null;
   gender?: string | null;
   phone?: string | null;
@@ -48,14 +47,15 @@ export interface VitalSignDetails {
   testsAdvised?: string | null;
   clinicalNotes?: string | null;
   advice?: string | null;
+  ccf?: string | null;
 }
 
 export interface A4PrescriptionSlipData {
   appointmentNumber: string;
   tokenNumber: number | string;
   departmentName?: string | null;
-  appointmentType?: string | null; // REGULAR, EMERGENCY, FOLLOW_UP
-  timestamp: string; // formatted date & time string e.g. "9/10/2026 11:35:21 AM"
+  appointmentType?: string | null;
+  timestamp: string;
 
   doctor: DoctorSlipTemplate;
   patient: PatientSlipDetails;
@@ -67,6 +67,59 @@ interface Props {
   data: A4PrescriptionSlipData;
   onClose?: () => void;
   isModal?: boolean;
+}
+
+const NASTALIQ_FONT =
+  "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', 'Alvi Nastaleeq', serif";
+
+function FieldLine({
+  label,
+  value,
+  underlineLabel = false,
+}: {
+  label: string;
+  value?: string | number | null;
+  underlineLabel?: boolean;
+}) {
+  return (
+    <div className="flex items-baseline gap-1.5 w-full">
+      <span
+        className={`shrink-0 font-bold text-[11px] text-black leading-none ${
+          underlineLabel ? "underline underline-offset-2" : ""
+        }`}
+      >
+        {label}
+      </span>
+      <span className="flex-1 min-h-[14px] border-b border-black/70 text-[11px] font-semibold font-mono leading-tight pb-0.5">
+        {value != null && String(value).trim() !== "" ? String(value) : "\u00A0"}
+      </span>
+    </div>
+  );
+}
+
+function InlinePair({
+  label,
+  value,
+  mono = false,
+  className = "",
+}: {
+  label: string;
+  value?: string | number | null;
+  mono?: boolean;
+  className?: string;
+}) {
+  return (
+    <span className={`inline-flex items-baseline gap-1 min-w-0 ${className}`}>
+      <span className="shrink-0 font-bold text-black">{label}</span>
+      <span
+        className={`min-w-0 break-words ${
+          mono ? "font-mono font-semibold" : "font-semibold"
+        }`}
+      >
+        {value != null && String(value).trim() !== "" ? String(value) : "—"}
+      </span>
+    </span>
+  );
 }
 
 export default function AppointmentA4PrescriptionSlip({
@@ -83,56 +136,21 @@ export default function AppointmentA4PrescriptionSlip({
     });
   };
 
-  // Dynamic doctor credentials - strictly reflecting the selected doctor
   const doctorNameEn =
     data.doctor.doctorNameEnglish?.trim() || "Attending Doctor";
-  const qualEn =
-    data.doctor.qualificationsEnglish?.trim() || "";
-  const desigEn =
-    data.doctor.designationEnglish?.trim() || "";
+  const qualEn = data.doctor.qualificationsEnglish?.trim() || "";
+  const desigEn = data.doctor.designationEnglish?.trim() || "";
+  const specEn = data.doctor.specializationEnglish?.trim() || "";
 
-  const doctorNameUr = (() => {
-    if (data.doctor.doctorNameUrdu?.trim()) {
-      return data.doctor.doctorNameUrdu.trim();
-    }
-    if (doctorNameEn.toLowerCase().includes("ali ghias")) {
-      return "ڈاکٹر علی غیاث تارڑ";
-    }
-    const cleanName = doctorNameEn.replace(/^Dr\.?\s*/i, "");
-    return `ڈاکٹر ${cleanName}`;
-  })();
+  // Urdu credentials: only show when present on the doctor profile (no invented fallbacks).
+  const doctorNameUr = data.doctor.doctorNameUrdu?.trim() || "";
+  const specUr = data.doctor.specializationUrdu?.trim() || "";
+  const qualUr = data.doctor.qualificationsUrdu?.trim() || "";
+  const subSpecUr = data.doctor.subSpecialtyUrdu?.trim() || "";
+  const hasUrduDoctorBlock = Boolean(
+    doctorNameUr || specUr || qualUr || subSpecUr
+  );
 
-  const specUr = (() => {
-    if (data.doctor.specializationUrdu?.trim()) {
-      return data.doctor.specializationUrdu.trim();
-    }
-    if (doctorNameEn.toLowerCase().includes("ali ghias")) {
-      return "ماہر امراض دل، شوگر، معدہ، جگر";
-    }
-    return "";
-  })();
-
-  const qualUr = (() => {
-    if (data.doctor.qualificationsUrdu?.trim()) {
-      return data.doctor.qualificationsUrdu.trim();
-    }
-    if (doctorNameEn.toLowerCase().includes("ali ghias")) {
-      return "ایم بی بی ایس، ایف سی پی ایس (میڈیسن)";
-    }
-    return data.doctor.qualificationsEnglish?.trim() || "";
-  })();
-
-  const subSpecUr = (() => {
-    if (data.doctor.subSpecialtyUrdu?.trim()) {
-      return data.doctor.subSpecialtyUrdu.trim();
-    }
-    if (doctorNameEn.toLowerCase().includes("ali ghias")) {
-      return "سابق کنسلٹنٹ فزیشن، جنرل ہسپتال لاہور۔ میڈیکل اسپیشلسٹ";
-    }
-    return data.doctor.designationEnglish?.trim() || "";
-  })();
-
-  // Patient relation label
   const relationLabel = (() => {
     const t = (data.patient.relationType || "").toUpperCase();
     if (t.includes("FATHER") || t.includes("S/O")) return "S/O :";
@@ -142,376 +160,286 @@ export default function AppointmentA4PrescriptionSlip({
     return "S/O D/O W/O :";
   })();
 
+  const ageDisplay = (() => {
+    if (data.patient.age == null || data.patient.age === "") return "—";
+    const raw = String(data.patient.age);
+    if (/yrs|years|yr/i.test(raw)) return raw;
+    return `${raw} Yrs`;
+  })();
+
+  const serviceLabel = (() => {
+    if (data.departmentName?.trim()) return data.departmentName.trim();
+    if (data.appointmentType === "EMERGENCY") return "Emergency";
+    if (data.appointmentType === "FOLLOW_UP") return "Follow Up";
+    return "Out Door";
+  })();
+
+  const genderDisplay = data.patient.gender
+    ? data.patient.gender.charAt(0).toUpperCase() +
+      data.patient.gender.slice(1).toLowerCase()
+    : "—";
+
+  const pulseDisplay =
+    data.vitals?.pulse != null && String(data.vitals.pulse).trim() !== ""
+      ? String(data.vitals.pulse)
+      : null;
+  const tempDisplay =
+    data.vitals?.temperature != null &&
+    String(data.vitals.temperature).trim() !== ""
+      ? String(data.vitals.temperature)
+      : null;
+  const weightDisplay =
+    data.vitals?.weight != null && String(data.vitals.weight).trim() !== ""
+      ? String(data.vitals.weight)
+      : null;
+
   const slipContent = (
     <div
       ref={componentRef}
       id="a4-prescription-slip"
       data-print-document="a4"
-      className="bg-white text-slate-950 w-full max-w-[210mm] min-h-[297mm] print:min-h-0 print:h-auto print:max-h-none mx-auto p-[8mm_12mm_10mm_12mm] shadow-md print:shadow-none print:m-0 print:p-0 font-sans flex flex-col justify-between box-border text-[13px] leading-normal print:overflow-visible"
-      style={{
-        boxSizing: "border-box",
-      }}
+      className="bg-white text-black w-full max-w-[210mm] h-[297mm] max-h-[297mm] mx-auto px-[10mm] pt-[6mm] pb-[4mm] shadow-md print:shadow-none print:m-0 print:px-0 print:pt-0 print:pb-0 print:max-h-[272mm] print:h-[272mm] print:min-h-0 font-sans flex flex-col box-border overflow-hidden"
+      style={{ boxSizing: "border-box" }}
     >
-      {/* Top Header Section */}
-      <div className="w-full relative">
-        {/* Prominent Header Token Number (Number Only, no 'Token #' text) */}
-        {data.tokenNumber && (
-          <div className="absolute right-0 top-0 sm:top-1 z-10">
-            <div className="min-w-[42px] h-[42px] px-2.5 rounded-full border-2 border-slate-900 flex items-center justify-center font-black font-mono text-xl text-slate-950 bg-white shadow-2xs">
-              {data.tokenNumber}
-            </div>
-          </div>
-        )}
+      {/* ===== HEADER: English doctor | Urdu hospital name + logo | Urdu doctor ===== */}
+      <header className="w-full grid grid-cols-[1fr_auto_1fr] gap-x-2 items-start pb-1.5 shrink-0">
+        {/* Left — English credentials */}
+        <div className="text-left min-w-0 pt-0.5">
+          <h2 className="text-[14px] sm:text-[15px] font-bold leading-snug tracking-tight text-black">
+            {doctorNameEn}
+          </h2>
+          {qualEn && (
+            <p className="text-[10.5px] font-semibold leading-snug text-black mt-0.5">
+              {qualEn}
+            </p>
+          )}
+          {specEn && (
+            <p className="text-[10px] leading-snug text-black/90 mt-0.5">
+              {specEn}
+            </p>
+          )}
+          {desigEn && (
+            <p className="text-[10px] leading-snug text-black/90 mt-0.5">
+              {desigEn}
+            </p>
+          )}
+        </div>
 
-        {/* Top Hospital Name in Urdu Nastaliq */}
-        <div className="text-center pt-1 pb-1">
+        {/* Center — Hospital Urdu name + emblem */}
+        <div className="flex flex-col items-center justify-start px-1">
           <h1
-            className="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 font-nastaliq"
-            style={{
-              fontFamily:
-                "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', serif",
-              lineHeight: "1.6",
-            }}
+            className="text-[24px] sm:text-[28px] font-bold text-black font-nastaliq leading-none text-center"
+            dir="rtl"
+            style={{ fontFamily: NASTALIQ_FONT, lineHeight: 1.35 }}
           >
             غیاث ہسپتال
           </h1>
-        </div>
-
-        {/* 3-Part Header Row: Left Doctor (English) | Center Logo | Right Doctor (Urdu) */}
-        <div className="grid grid-cols-[38%_24%_38%] items-center pt-1 pb-3">
-          {/* Left Column: Doctor English Credentials */}
-          <div className="text-left space-y-1 pr-2">
-            <h2 className="text-xl font-bold text-slate-950 tracking-tight leading-snug">
-              {doctorNameEn}
-            </h2>
-            {qualEn && (
-              <p className="text-[12px] font-semibold text-slate-800 leading-tight">
-                {qualEn}
-              </p>
-            )}
-            {desigEn && (
-              <p className="text-[11.5px] font-normal text-slate-700 leading-tight">
-                {desigEn}
-              </p>
-            )}
-          </div>
-
-          {/* Center Column: Hospital Emblem */}
-          <div className="flex flex-col items-center justify-center">
-            <GhiasHospitalLogo size={74} />
-          </div>
-
-          {/* Right Column: Doctor Urdu Credentials */}
-          <div
-            className="text-right space-y-0.5 pl-2 font-nastaliq"
-            dir="rtl"
-            style={{
-              fontFamily:
-                "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', serif",
-            }}
-          >
-            <h2 className="text-2xl font-bold text-slate-950 tracking-tight leading-tight">
-              {doctorNameUr}
-            </h2>
-            {specUr && (
-              <p className="text-[12.5px] font-semibold text-slate-900 leading-snug">
-                {specUr}
-              </p>
-            )}
-            {qualUr && (
-              <p className="text-[11.5px] font-medium text-slate-800 leading-snug">
-                {qualUr}
-              </p>
-            )}
-            {subSpecUr && (
-              <p className="text-[10.5px] text-slate-700 leading-snug">
-                {subSpecUr}
-              </p>
-            )}
+          <div className="mt-0.5">
+            <GhiasHospitalLogo size={56} />
           </div>
         </div>
 
-        {/* Crisp Dividing Line below Header */}
-        <div className="w-full border-b border-slate-700 mb-2"></div>
+        {/* Right — Urdu credentials (omit block if profile has no Urdu fields) */}
+        <div
+          className="text-right min-w-0 pt-0.5 font-nastaliq"
+          dir="rtl"
+          style={{ fontFamily: NASTALIQ_FONT, lineHeight: 1.35 }}
+        >
+          {hasUrduDoctorBlock ? (
+            <>
+              {doctorNameUr && (
+                <h2 className="text-[15px] sm:text-[16px] font-bold leading-snug text-black">
+                  {doctorNameUr}
+                </h2>
+              )}
+              {specUr && (
+                <p className="text-[10.5px] font-semibold leading-snug text-black mt-0.5">
+                  {specUr}
+                </p>
+              )}
+              {qualUr && (
+                <p className="text-[10px] leading-snug text-black/90 mt-0.5">
+                  {qualUr}
+                </p>
+              )}
+              {subSpecUr && (
+                <p className="text-[9.5px] leading-snug text-black/80 mt-0.5">
+                  {subSpecUr}
+                </p>
+              )}
+            </>
+          ) : (
+            <span className="sr-only">No Urdu doctor profile</span>
+          )}
+        </div>
+      </header>
 
-        {/* Patient Information Bar */}
-        <div className="text-[12.5px] text-slate-900 space-y-2 py-1">
-          {/* Line 1: MR # | Out Door | Contact No | Timestamp */}
-          <div className="flex items-center justify-between font-medium">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-slate-950">MR # :</span>
-              <span className="font-bold font-mono text-[13px]">
-                {data.patient.mrNumber || data.patient.patientNumber || "—"}
-              </span>
-            </div>
+      <div className="w-full border-t border-black shrink-0" />
 
-            <div className="px-3 py-0.5 border border-slate-400 rounded text-[11.5px] font-semibold uppercase tracking-wider text-slate-800">
-              {data.departmentName ||
-                (data.appointmentType === "EMERGENCY"
-                  ? "Emergency"
-                  : "Out Door")}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-slate-950">Contact No :</span>
-              <span className="font-mono text-slate-800">
-                {data.patient.phone || "—"}
-              </span>
-            </div>
-
-            <div className="text-right font-mono text-[11.5px] text-slate-700">
-              {data.timestamp}
-            </div>
-          </div>
-
-          {/* Line 2: Name | S/O D/O W/O | Age | Gender | Address */}
-          <div className="flex items-center justify-between text-[12.5px] pt-1">
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-slate-950">Name :</span>
-              <span className="font-semibold underline decoration-slate-400 underline-offset-2">
-                {data.patient.fullName}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-slate-950">{relationLabel}</span>
-              <span className="underline decoration-slate-400 underline-offset-2">
-                {data.patient.guardianName || "—"}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-slate-950">Age :</span>
-              <span>
-                {data.patient.age
-                  ? /yrs|years/i.test(String(data.patient.age))
-                    ? String(data.patient.age)
-                    : `${data.patient.age} Yrs`
-                  : "—"}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-slate-950">Gender :</span>
-              <span className="capitalize">
-                {data.patient.gender?.toLowerCase() || "—"}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 max-w-[200px] truncate">
-              <span className="font-bold text-slate-950">Address :</span>
-              <span
-                className="truncate underline decoration-slate-400 underline-offset-2"
-                title={data.patient.address || ""}
-              >
-                {data.patient.address || "—"}
-              </span>
-            </div>
-          </div>
+      {/* ===== PATIENT INFO (two compact rows) ===== */}
+      <section className="w-full py-1 text-[11px] leading-snug text-black shrink-0">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 justify-between">
+          <InlinePair
+            label="MR # :"
+            value={data.patient.mrNumber || data.patient.patientNumber}
+            mono
+          />
+          <span className="font-bold uppercase tracking-wide">{serviceLabel}</span>
+          <InlinePair label="Token # :" value={data.tokenNumber} mono />
+          <InlinePair
+            label="Contact No :"
+            value={data.patient.phone}
+            mono
+          />
+          <span className="font-mono text-[10.5px] text-black/90 shrink-0">
+            {data.timestamp}
+          </span>
         </div>
 
-        {/* Crisp Dividing Line below Patient Info */}
-        <div className="w-full border-b border-slate-700 mt-2 mb-0"></div>
-      </div>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 justify-between mt-1">
+          <InlinePair label="Name :" value={data.patient.fullName} />
+          <InlinePair
+            label={relationLabel}
+            value={data.patient.guardianName}
+          />
+          <InlinePair label="Age :" value={ageDisplay} />
+          <InlinePair label="Gender :" value={genderDisplay} />
+          <InlinePair
+            label="Address :"
+            value={data.patient.address}
+            className="max-w-full sm:max-w-[38%]"
+          />
+        </div>
+      </section>
 
-      {/* Body: Two Columns (Left: Clinical Notes | Right: Prescription Writing Area) */}
-      <div className="w-full flex-1 grid grid-cols-[28%_72%] min-h-[580px] border-b border-slate-700">
-        {/* Left Column: Clinical Notes & Vitals */}
-        <div className="border-r border-slate-700 p-3 flex flex-col justify-between pr-4">
-          <div className="space-y-4">
-            {/* Title */}
-            <h3 className="text-base font-bold text-slate-950 underline decoration-slate-950 underline-offset-4 tracking-wide pb-1">
-              Clinical Notes
-            </h3>
+      <div className="w-full border-t border-black shrink-0" />
 
-            {/* Vital Signs Fields with dotted/solid ruled lines */}
-            <div className="space-y-3.5 pt-1 text-[13px]">
-              {/* B.P. */}
-              <div className="flex items-baseline gap-1">
-                <span className="font-bold min-w-[50px] text-slate-900">
-                  B.P. :
-                </span>
-                <span className="flex-1 border-b border-slate-500 font-mono font-semibold pl-1">
-                  {data.vitals?.bloodPressure || "\u00A0"}
-                </span>
-              </div>
+      {/* ===== BODY: ~25% clinical | ~75% writing — flexes to fill remaining page height ===== */}
+      <section className="a4-print-body w-full flex-1 grid grid-cols-[25%_75%] min-h-0 overflow-hidden">
+        {/* Left — Clinical Notes / Vitals / Advise */}
+        <aside className="border-r border-black pr-2.5 pt-1.5 pb-1.5 flex flex-col min-h-0 h-full overflow-hidden">
+          <h3 className="text-[12px] font-bold underline underline-offset-[3px] decoration-black tracking-wide mb-2 shrink-0">
+            Clinical Notes
+          </h3>
 
-              {/* Pulse */}
-              <div className="flex items-baseline gap-1">
-                <span className="font-bold min-w-[50px] text-slate-900">
-                  Pulse :
-                </span>
-                <span className="flex-1 border-b border-slate-500 font-mono font-semibold pl-1">
-                  {data.vitals?.pulse ? `${data.vitals.pulse} bpm` : "\u00A0"}
-                </span>
-              </div>
-
-              {/* Temp */}
-              <div className="flex items-baseline gap-1">
-                <span className="font-bold min-w-[50px] text-slate-900">
-                  Temp :
-                </span>
-                <span className="flex-1 border-b border-slate-500 font-mono font-semibold pl-1">
-                  {data.vitals?.temperature
-                    ? `${data.vitals.temperature} °F`
-                    : "\u00A0"}
-                </span>
-              </div>
-
-              {/* Weight */}
-              <div className="flex items-baseline gap-1">
-                <span className="font-bold min-w-[50px] text-slate-900">
-                  Weight :
-                </span>
-                <span className="flex-1 border-b border-slate-500 font-mono font-semibold pl-1">
-                  {data.vitals?.weight
-                    ? `${data.vitals.weight} kg`
-                    : "\u00A0"}
-                </span>
-              </div>
-
-              {/* Test */}
-              <div className="flex items-baseline gap-1">
-                <span className="font-bold min-w-[50px] text-slate-900">
-                  Test :
-                </span>
-                <span className="flex-1 border-b border-slate-500 font-semibold pl-1 text-[11.5px]">
-                  {data.vitals?.testsAdvised || "\u00A0"}
-                </span>
-              </div>
-            </div>
-
-            {/* Additional ruled lines for doctor notes */}
-            <div className="pt-6 space-y-3.5">
-              <div className="border-b border-slate-300 w-full h-4"></div>
-              <div className="border-b border-slate-300 w-full h-4"></div>
-              <div className="border-b border-slate-300 w-full h-4"></div>
-              <div className="border-b border-slate-300 w-full h-4"></div>
-            </div>
+          <div className="space-y-2 shrink-0">
+            <FieldLine label="B.P. :" value={data.vitals?.bloodPressure} />
+            <FieldLine label="Pulse :" value={pulseDisplay} />
+            <FieldLine label="Temp :" value={tempDisplay} />
+            <FieldLine label="Weight :" value={weightDisplay} />
+            <FieldLine label="Test :" value={data.vitals?.testsAdvised} />
           </div>
 
-          {/* Lower section of Left Column: Advise */}
-          <div className="pt-10 pb-4">
-            <h4 className="text-sm font-bold text-slate-950 underline decoration-slate-950 underline-offset-2">
+          <div className="mt-3 shrink-0">
+            <FieldLine
+              label="CCF :"
+              value={data.vitals?.ccf || data.vitals?.clinicalNotes}
+              underlineLabel
+            />
+          </div>
+
+          <div className="mt-4 flex-1 flex flex-col min-h-0 overflow-hidden">
+            <h4 className="text-[12px] font-bold underline underline-offset-[3px] decoration-black tracking-wide shrink-0">
               Advise
             </h4>
-            <div className="mt-2 space-y-3">
-              <div className="border-b border-slate-400 w-full h-4 text-xs italic text-slate-700">
-                {data.vitals?.advice || ""}
+            {data.vitals?.advice ? (
+              <p className="mt-1.5 text-[10.5px] leading-relaxed whitespace-pre-wrap shrink-0">
+                {data.vitals.advice}
+              </p>
+            ) : null}
+            {/* Absolute lines — do not add intrinsic height that can force a 2nd print page */}
+            <div className="mt-2 flex-1 relative min-h-0 overflow-hidden" aria-hidden="true">
+              <div className="absolute inset-0 flex flex-col justify-start gap-[9px] opacity-40">
+                <div className="border-b border-black/50 w-full" />
+                <div className="border-b border-black/50 w-full" />
+                <div className="border-b border-black/50 w-full" />
+                <div className="border-b border-black/50 w-full" />
+                <div className="border-b border-black/50 w-full" />
+                <div className="border-b border-black/50 w-full" />
+                <div className="border-b border-black/50 w-full" />
+                <div className="border-b border-black/50 w-full" />
               </div>
-              <div className="border-b border-slate-300 w-full h-4"></div>
-              <div className="border-b border-slate-300 w-full h-4"></div>
-              <div className="border-b border-slate-300 w-full h-4"></div>
             </div>
           </div>
-        </div>
+        </aside>
 
-        {/* Right Column: Rx Prescription Area */}
-        <div className="p-4 pl-6 flex flex-col justify-between relative">
-          {/* Top Right VPO Emblem */}
-          <div className="flex items-start justify-end pb-2">
-            <div className="min-w-9 h-7 px-2 rounded-md border-2 border-slate-700 flex items-center justify-center font-bold text-xs text-slate-800 select-none uppercase tracking-wider">
-              VPO
-            </div>
+        {/* Right — Primary prescription / writing area */}
+        <div className="pl-3 pt-1.5 pb-1.5 flex flex-col min-h-0 h-full relative overflow-hidden">
+          {/* VCO checkbox — top-right of the writing pad (doctor marks as needed) */}
+          <div className="flex items-center justify-end gap-1.5 shrink-0 pb-1.5 select-none">
+            <span
+              aria-hidden="true"
+              className="inline-block w-[11px] h-[11px] border border-black bg-white"
+            />
+            <span className="text-[11px] font-bold tracking-wide text-black leading-none">
+              VCO
+            </span>
           </div>
 
-          {/* If digital prescription medicines are entered, render them cleanly */}
+          {/* Optional digital medicines stay compact at top; most of the sheet stays blank for handwriting */}
           {data.medicines && data.medicines.length > 0 ? (
-            <div className="space-y-4 pt-1 flex-1">
-              <div className="space-y-3">
-                {data.medicines.map((med, idx) => (
-                  <div
-                    key={med.id || idx}
-                    className="pb-2 border-b border-dashed border-slate-300"
-                  >
-                    <div className="flex items-baseline justify-between">
-                      <span className="font-bold text-sm text-slate-950">
-                        {idx + 1}. {med.medicineName}
-                      </span>
-                      {med.dosage && (
-                        <span className="text-xs font-semibold text-slate-700">
-                          {med.dosage}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-4 text-xs text-slate-600 mt-0.5">
-                      {med.frequency && <span>Freq: {med.frequency}</span>}
-                      {med.duration && <span>Duration: {med.duration}</span>}
-                      {med.route && <span>Route: {med.route}</span>}
-                    </div>
-                    {med.instructions && (
-                      <p className="text-[11px] italic text-slate-500 mt-0.5">
-                        Note: {med.instructions}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {/* Ruled lines below medicines for additional doctor handwritten prescription */}
-              <div className="pt-4 space-y-6 opacity-30">
-                <div className="border-b border-slate-300 w-full"></div>
-                <div className="border-b border-slate-300 w-full"></div>
-                <div className="border-b border-slate-300 w-full"></div>
-                <div className="border-b border-slate-300 w-full"></div>
-                <div className="border-b border-slate-300 w-full"></div>
-              </div>
+            <div className="space-y-1 mb-2 shrink-0 max-h-[28%] overflow-hidden">
+              {data.medicines.map((med, idx) => (
+                <div key={med.id || idx} className="text-[11px] leading-snug">
+                  <span className="font-bold">
+                    {idx + 1}. {med.medicineName}
+                  </span>
+                  {med.dosage ? (
+                    <span className="ml-2 font-semibold">{med.dosage}</span>
+                  ) : null}
+                  {(med.frequency || med.duration || med.route) && (
+                    <span className="ml-2 text-black/70">
+                      {[med.frequency, med.duration, med.route]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </div>
+              ))}
             </div>
-          ) : (
-            /* Open clean pad area matching the physical slip with subtle guide lines */
-            <div className="flex-1 space-y-5 pt-2 opacity-35">
-              <div className="border-b border-slate-200 w-full"></div>
-              <div className="border-b border-slate-200 w-full"></div>
-              <div className="border-b border-slate-200 w-full"></div>
-              <div className="border-b border-slate-200 w-full"></div>
-              <div className="border-b border-slate-200 w-full"></div>
-              <div className="border-b border-slate-200 w-full"></div>
-              <div className="border-b border-slate-200 w-full"></div>
-              <div className="border-b border-slate-200 w-full"></div>
-              <div className="border-b border-slate-200 w-full"></div>
-            </div>
-          )}
+          ) : null}
 
-          {/* Doctor Signature Line at bottom right */}
-          <div className="pt-3 flex justify-end">
-            <div className="text-center min-w-[160px]">
-              <div className="border-b border-slate-600 w-full mb-1"></div>
-              <span className="text-[11px] font-semibold text-slate-700">
-                Doctor&apos;s Signature &amp; Stamp
-              </span>
+          {/* Large uninterrupted writing space — fills remaining column height */}
+          <div className="flex-1 min-h-0" aria-hidden="true" />
+
+          {/* Signature / stamp area — lower right of writing column */}
+          <div className="pt-2 flex justify-end shrink-0">
+            <div className="w-[42mm] text-center">
+              <div className="h-[14mm] mb-1" aria-hidden="true" />
+              <div className="border-t border-black/80 pt-1">
+                <p className="text-[9.5px] font-semibold text-black/80 leading-tight">
+                  Doctor&apos;s Signature &amp; Stamp
+                </p>
+                <p className="text-[10px] font-bold text-black mt-0.5 leading-tight">
+                  {doctorNameEn}
+                </p>
+                {desigEn ? (
+                  <p className="text-[9px] text-black/75 leading-tight mt-0.5">
+                    {desigEn}
+                  </p>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Bottom Footer Band (Grey Bar with Phone numbers on left & Urdu address on right) */}
-      <div className="w-full mt-2">
+      <div className="w-full border-t border-black shrink-0" />
+
+      {/* ===== FOOTER — anchored at bottom of the A4 flex column ===== */}
+      <footer className="w-full pt-1 pb-0 flex items-end justify-between gap-4 shrink-0">
+        <div className="text-left font-mono font-bold text-[11px] leading-tight tracking-wide">
+          <div>0546-566567</div>
+          <div className="mt-0.5">0346-4949577</div>
+        </div>
         <div
-          className="w-full px-5 py-3 rounded-sm flex items-center justify-between text-slate-900 border border-slate-300 min-h-[60px]"
-          style={{
-            backgroundColor: "#d1d5db", // crisp light charcoal/slate grey from photo
-          }}
+          className="text-right text-[11px] sm:text-[12px] font-bold font-nastaliq max-w-[70%]"
+          dir="rtl"
+          style={{ fontFamily: NASTALIQ_FONT, lineHeight: 1.45 }}
         >
-          {/* Left: Phone numbers */}
-          <div className="text-left font-mono font-bold text-sm tracking-wide leading-tight">
-            <div>0546-566567</div>
-            <div className="mt-0.5">0346-4949577</div>
-          </div>
-
-          {/* Right: Hospital Address in Urdu Nastaliq */}
-          <div
-            className="text-right text-sm sm:text-base font-bold font-nastaliq"
-            dir="rtl"
-            style={{
-              fontFamily:
-                "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', serif",
-              lineHeight: "1.7",
-            }}
-          >
-            غیاث ہسپتال، مین گجرات روڈ پھالیہ نزد ٹیلی فون ایکسچینج
-          </div>
+          غیاث ہسپتال، مین گجرات روڈ پھالیہ نزد ٹیلی فون ایکسچینج
         </div>
-      </div>
+      </footer>
     </div>
   );
 
@@ -519,7 +447,6 @@ export default function AppointmentA4PrescriptionSlip({
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
         <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full p-4 sm:p-6 space-y-4 my-6">
-          {/* Modal Header */}
           <div className="flex items-center justify-between no-print pb-3 border-b border-slate-200">
             <div className="flex items-center gap-2.5">
               <div className="p-2 rounded-lg bg-teal-50 text-teal-700">
@@ -530,7 +457,7 @@ export default function AppointmentA4PrescriptionSlip({
                   OPD / Prescription Print Slip (A4)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Ready for high-quality standard A4 portrait printing
+                  Official hospital letterhead layout — A4 portrait
                 </p>
               </div>
             </div>
@@ -547,12 +474,10 @@ export default function AppointmentA4PrescriptionSlip({
             )}
           </div>
 
-          {/* Slip Scrollable Container for Screen Preview */}
           <div className="overflow-y-auto max-h-[75vh] p-2 bg-slate-100 rounded-xl flex justify-center">
             {slipContent}
           </div>
 
-          {/* Modal Actions */}
           <div className="flex items-center justify-between pt-3 border-t border-slate-200 no-print">
             <div className="text-xs text-slate-500">
               Paper size: <strong className="text-slate-800">A4 Portrait</strong>
