@@ -3,7 +3,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { generatePatientAndMRNumbers } from "@/lib/patient-number";
-import { generateNextAdmissionNumber } from "@/lib/admission-number";
+import { allocateNextAdmissionNumber } from "@/lib/admission-number";
 import { Gender, BloodGroup, EmergencyPriority } from "@prisma/client";
 
 const emergencyTriageSchema = z.object({
@@ -235,7 +235,7 @@ export async function POST(request: NextRequest) {
       }
 
       // 3. Create Emergency Admission record (so patient instantly surfaces in Ward & Nurse dashboards)
-      const admissionNumber = await generateNextAdmissionNumber();
+      const admissionNumber = await allocateNextAdmissionNumber(tx);
       const admissionTimeStr = admissionDateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
       const admission = await tx.admission.create({

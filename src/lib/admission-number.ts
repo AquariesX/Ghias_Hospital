@@ -1,53 +1,87 @@
+import type { Prisma } from "@prisma/client";
 import prisma from "./prisma";
 
-/**
- * Extracts the numeric sequence from an admission number (e.g. "ADM-2026-000001" -> 1).
- */
-function extractAdmissionNumeric(numStr: string): number {
-  const parts = numStr.split("-");
-  if (parts.length >= 3) {
-    const num = parseInt(parts[2], 10);
-    return isNaN(num) ? 0 : num;
-  }
-  const match = numStr.match(/\d+$/);
-  return match ? parseInt(match[0], 10) : 0;
+const IPD_PREFIX = "IPD";
+
+function formatAdmissionNumber(seq: number): string {
+  return `${IPD_PREFIX}-${String(seq).padStart(6, "0")}`;
 }
 
 /**
- * Generates the next sequential Admission Number (e.g. ADM-2026-000001).
- * Inspects existing admissions in the current year to ensure collision-free uniqueness.
+ * Extracts the numeric sequence from an IPD admission number
+ * (e.g. "IPD-000001" -> 1). Legacy ADM-YYYY-###### values return 0
+ * so they do not affect the new independent IPD sequence.
  */
-export async function generateNextAdmissionNumber(): Promise<string> {
-  const currentYear = new Date().getFullYear();
-  const yearPrefix = `ADM-${currentYear}-`;
+function extractIpdSequence(numStr: string): number {
+  const match = numStr.match(/^IPD-(\d+)$/i);
+  if (!match) return 0;
+  const n = parseInt(match[1], 10);
+  return Number.isNaN(n) ? 0 : n;
+}
 
-  const admissions = await prisma.admission.findMany({
+async function maxIpdSequence(
+  client: Prisma.TransactionClient | typeof prisma
+): Promise<number> {
+  const rows = await client.admission.findMany({
     where: {
-      admissionNumber: {
-        startsWith: yearPrefix,
-      },
+      admissionNumber: { startsWith: `${IPD_PREFIX}-` },
     },
     select: { admissionNumber: true },
     orderBy: { createdAt: "desc" },
-    take: 100,
+    take: 200,
   });
 
-  let maxNum = 0;
-  for (const item of admissions) {
-    const num = extractAdmissionNumeric(item.admissionNumber);
-    if (num > maxNum) {
-      maxNum = num;
-    }
+  let max = 0;
+  for (const row of rows) {
+    const n = extractIpdSequence(row.admissionNumber);
+    if (n > max) max = n;
   }
+  return max;
+}
 
-  let nextNum = maxNum + 1;
-  let candidate = `${yearPrefix}${String(nextNum).padStart(6, "0")}`;
+/**
+ * Peek the next IPD admission number without allocating (UI preview).
+ * Approximate under concurrency — booking allocates authoritatively server-side.
+ */
+export async function peekNextAdmissionNumber(): Promise<string> {
+  const max = await maxIpdSequence(prisma);
+  return formatAdmissionNumber(max + 1);
+}
 
-  // Collision check
-  while (await prisma.admission.findUnique({ where: { admissionNumber: candidate } })) {
-    nextNum++;
-    candidate = `${yearPrefix}${String(nextNum).padStart(6, "0")}`;
+/**
+ * Allocate the next persistent IPD admission number.
+ * - Format: IPD-000001, IPD-000002, ...
+ * - Independent of OPD / USG / XR / LAB service record sequences
+ * - Never resets daily; previously issued numbers are never reused
+ * - Transaction advisory lock prevents simultaneous duplicates
+ * - Preserves legacy ADM-YYYY-###### historical records
+ */
+export async function allocateNextAdmissionNumber(
+  tx: Prisma.TransactionClient
+): Promise<string> {
+  const lockKey = "admission-record:IPD";
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+
+  let next = (await maxIpdSequence(tx)) + 1;
+  let candidate = formatAdmissionNumber(next);
+
+  while (
+    await tx.admission.findFirst({
+      where: { admissionNumber: candidate },
+      select: { id: true },
+    })
+  ) {
+    next += 1;
+    candidate = formatAdmissionNumber(next);
   }
 
   return candidate;
+}
+
+/**
+ * @deprecated Prefer allocateNextAdmissionNumber(tx) inside a transaction.
+ * Kept for callers that need a non-transactional preview-style generate.
+ */
+export async function generateNextAdmissionNumber(): Promise<string> {
+  return peekNextAdmissionNumber();
 }

@@ -637,7 +637,7 @@ model EmergencyTriage {
 /// Hospital patient admissions (Inpatient & Emergency admissions)
 model Admission {
   id                    String          @id @default(uuid())
-  admissionNumber       String          @unique // e.g. "ADM-2026-000001"
+  admissionNumber       String          @unique // e.g. "IPD-000001" (legacy: ADM-YYYY-######)
 
   patientId             String
   patient               Patient         @relation(fields: [patientId], references: [id], onDelete: Restrict)

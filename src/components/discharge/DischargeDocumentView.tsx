@@ -160,11 +160,15 @@ export default function DischargeDocumentView({
             {/* PATIENT INFORMATION TABLE: EXACT ARRANGEMENT FROM PAPER FORM */}
             <div className="border border-slate-900 mt-2 text-[11px]">
               <div className="grid grid-cols-12 border-b border-slate-900">
-                <div className="col-span-6 border-r border-slate-900 px-2 py-1 flex items-center gap-1.5">
+                <div className="col-span-4 border-r border-slate-900 px-2 py-1 flex items-center gap-1.5">
                   <span className="font-bold text-slate-700">MR Number:</span>
                   <span className="font-mono font-black text-slate-950">{patient.mrNumber}</span>
                 </div>
-                <div className="col-span-6 px-2 py-1 flex items-center gap-1.5">
+                <div className="col-span-4 border-r border-slate-900 px-2 py-1 flex items-center gap-1.5">
+                  <span className="font-bold text-slate-700">IPD #:</span>
+                  <span className="font-mono font-black text-slate-950">{admission.admissionNumber}</span>
+                </div>
+                <div className="col-span-4 px-2 py-1 flex items-center gap-1.5">
                   <span className="font-bold text-slate-700">Date:</span>
                   <span className="font-bold text-slate-950 font-mono">{dischargeDateFormatted}</span>
                 </div>

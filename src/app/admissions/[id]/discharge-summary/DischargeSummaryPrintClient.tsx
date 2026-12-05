@@ -122,7 +122,7 @@ export default function DischargeSummaryPrintClient({
               Discharge Summary Card
             </span>
             <p className="text-[11px] font-mono text-slate-500 mt-1">
-              Doc ID: {admission.admissionNumber}
+              IPD #: <span className="font-bold text-slate-800">{admission.admissionNumber}</span>
             </p>
           </div>
         </div>

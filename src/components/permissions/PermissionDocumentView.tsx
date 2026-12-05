@@ -239,7 +239,7 @@ export default function PermissionDocumentView({
               </div>
 
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-500 block">Admission / Bed:</span>
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">IPD / Bed:</span>
                 <span className="font-semibold text-slate-900">
                   {admission.admissionNumber} {admission.roomBedNo ? `(Bed: ${admission.roomBedNo})` : ""}
                 </span>

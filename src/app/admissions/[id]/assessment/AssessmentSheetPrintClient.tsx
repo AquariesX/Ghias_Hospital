@@ -180,7 +180,7 @@ export default function AssessmentSheetPrintClient({
                 <span className="font-mono font-bold text-sm">{mrNumber}</span>
               </div>
               <div className="col-span-3 p-1.5 font-sans">
-                <span className="font-bold uppercase tracking-wider text-[11px]">Adm #: </span>
+                <span className="font-bold uppercase tracking-wider text-[11px]">IPD #: </span>
                 <span className="font-mono font-bold">{admission.admissionNumber}</span>
               </div>
               <div className="col-span-3 p-1.5 font-sans">

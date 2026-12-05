@@ -122,6 +122,8 @@ export default function AdmissionsClient({
 
   // Auto-generated MR Number for Walk-In / New Patient
   const [autoMrNumber, setAutoMrNumber] = useState<string>("Loading...");
+  // Next available IPD admission number (preview; server allocates final)
+  const [nextIpdPreview, setNextIpdPreview] = useState<string | null>(null);
 
   // Quick lookup state
   const [patientSearch, setPatientSearch] = useState("");
@@ -214,7 +216,7 @@ export default function AdmissionsClient({
     return () => clearInterval(timer);
   }, []);
 
-  // Fetch next sequential MR Number on demand
+  // Fetch next sequential MR Number on demand (patient identity — not admission ID)
   const fetchNextMRNumber = async () => {
     try {
       const res = await fetch("/api/patients/next-number");
@@ -234,13 +236,29 @@ export default function AdmissionsClient({
     }
   };
 
-  // Pre-load next sequential MR number for fresh walk-in / new patient
-  useEffect(() => {
-    if (!queryPatientId) {
-      startTransition(() => {
-        void fetchNextMRNumber();
-      });
+  const fetchNextIpdNumber = async () => {
+    try {
+      const res = await fetch("/api/admissions/next-number");
+      if (!res.ok) return;
+      const cType = res.headers.get("content-type");
+      if (!cType || !cType.includes("application/json")) return;
+      const json = await res.json();
+      const next =
+        json.admissionNumber || json.data?.admissionNumber || null;
+      if (next) setNextIpdPreview(next);
+    } catch (err) {
+      console.error("Failed to load next IPD number:", err);
     }
+  };
+
+  // Pre-load next MR (walk-in) and next IPD admission number
+  useEffect(() => {
+    startTransition(() => {
+      if (!queryPatientId) {
+        void fetchNextMRNumber();
+      }
+      void fetchNextIpdNumber();
+    });
   }, [queryPatientId]);
 
   // Load active doctors from PostgreSQL
@@ -493,8 +511,9 @@ export default function AdmissionsClient({
         fee: admissionFee ? Number(admissionFee) : 0,
       });
 
-      // Refresh next MR number for future walk-ins and refresh rooms
+      // Refresh next MR / IPD previews and rooms
       fetchNextMRNumber();
+      fetchNextIpdNumber();
       fetchAvailableRooms();
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "Error creating admission");
@@ -532,6 +551,7 @@ export default function AdmissionsClient({
     setTreatmentPlan("");
     setAdmissionSource("IPD");
     fetchAvailableRooms();
+    fetchNextIpdNumber();
   };
 
   return (
@@ -579,7 +599,8 @@ export default function AdmissionsClient({
                 Admission Successfully Confirmed
               </span>
               <h2 className="text-xl font-black text-slate-900">
-                {successData.patientName} — Admission #{successData.admissionNumber}
+                {successData.patientName} — IPD{" "}
+                <span className="font-mono text-teal-800">{successData.admissionNumber}</span>
               </h2>
               <p className="text-xs text-slate-600">
                 M.R. No: <span className="font-mono font-bold text-slate-900">{successData.mrNumber}</span> • Assigned to{" "}
@@ -745,35 +766,51 @@ export default function AdmissionsClient({
               </span>
             </div>
 
+            {nextIpdPreview && (
+              <div className="rounded-xl border border-teal-200 bg-teal-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700 block">
+                    Next Available IPD Number
+                  </span>
+                  <span className="text-lg font-black font-mono text-teal-950 tracking-tight">
+                    {nextIpdPreview}
+                  </span>
+                </div>
+                <span className="text-[10px] text-teal-800/80 max-w-xs">
+                  Assigned automatically on confirm. Independent of OPD / USG / XR / LAB sequences.
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 text-xs">
-              {/* 1. M.R. No (Manual Entry for Walk-In, Read-only if existing) */}
+              {/* 1. M.R. No (auto for walk-in; permanent patient identity — not admission ID) */}
               <div className="sm:col-span-1">
                 <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1 flex items-center justify-between">
-                  <span>M.R. No *</span>
+                  <span>M.R. No</span>
                   <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
                     isExistingPatient ? "bg-slate-200 text-slate-700" : "bg-teal-100 text-teal-800"
                   }`}>
-                    {isExistingPatient ? "Linked" : "Manual Entry"}
+                    {isExistingPatient ? "Linked" : "Auto"}
                   </span>
                 </label>
                 <div className="relative">
                   <input
                     type="text"
-                    required
-                    readOnly={isExistingPatient}
-                    value={mrNumber}
-                    onChange={(e) => setMrNumber(e.target.value)}
-                    placeholder="e.g. MR-000123"
-                    className={`w-full text-xs font-mono font-bold rounded-xl p-2.5 border transition ${
+                    readOnly
+                    value={mrNumber || autoMrNumber}
+                    placeholder="Auto-assigned"
+                    className="w-full text-xs font-mono font-bold rounded-xl p-2.5 border text-teal-950 bg-slate-100 border-slate-300 cursor-not-allowed"
+                    title={
                       isExistingPatient
-                        ? "text-teal-950 bg-slate-100 border-slate-300 cursor-not-allowed"
-                        : "text-slate-900 bg-white border-slate-300 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 shadow-2xs"
-                    }`}
-                    title={isExistingPatient ? "Loaded from patient record" : "Enter manual MR Number"}
+                        ? "Loaded from patient record"
+                        : "Auto-generated permanent MR for new patients"
+                    }
                   />
                 </div>
                 <span className="text-[10px] text-slate-400 mt-1 block">
-                  {isExistingPatient ? "Loaded from registered patient record." : "Enter patient manual MR number."}
+                  {isExistingPatient
+                    ? "Loaded from registered patient record."
+                    : "Permanent patient MR (auto). Admission ID is the IPD number above."}
                 </span>
               </div>
 

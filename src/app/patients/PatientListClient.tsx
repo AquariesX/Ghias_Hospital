@@ -607,7 +607,7 @@ export default function PatientListClient({ userRole }: { userRole: string }) {
                     <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                       <th className="py-3.5 px-4">MR Number</th>
                       <th className="py-3.5 px-4">Patient Name</th>
-                      <th className="py-3.5 px-4">Admission #</th>
+                      <th className="py-3.5 px-4">IPD #</th>
                       <th className="py-3.5 px-4">Admission Date</th>
                       <th className="py-3.5 px-4">Assigned Doctor</th>
                       <th className="py-3.5 px-4">Ward / Bed</th>
@@ -644,7 +644,7 @@ export default function PatientListClient({ userRole }: { userRole: string }) {
                             {adm.patient.phone} • Blood: {adm.patient.bloodGroup}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 font-mono font-semibold text-slate-700">
+                        <td className="py-3.5 px-4 font-mono font-bold text-teal-800">
                           {adm.admissionNumber}
                         </td>
                         <td className="py-3.5 px-4 text-slate-700">

@@ -4,8 +4,11 @@ import prisma from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewPatients } from "@/lib/rbac";
 import { createAuditLog } from "@/lib/audit";
-import { generateNextAdmissionNumber } from "@/lib/admission-number";
-import { generateNextPatientNumber } from "@/lib/patient-number";
+import { allocateNextAdmissionNumber } from "@/lib/admission-number";
+import {
+  generateNextMRNumber,
+  generateNextPatientNumber,
+} from "@/lib/patient-number";
 import { AdmissionSource, AdmissionStatus, BedStatus, Prisma } from "@prisma/client";
 
 const createAdmissionSchema = z.object({
@@ -238,12 +241,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Patient Name is required" }, { status: 400 });
       }
 
-      const finalMrNumber = val.mrNumber?.trim();
+      // Auto-issue permanent MR when not provided — admission ID is IPD-######, not MR.
+      let finalMrNumber = val.mrNumber?.trim() || "";
       if (!finalMrNumber) {
-        return NextResponse.json(
-          { error: "Medical Record (MR) Number is required for new patient admission." },
-          { status: 400 }
-        );
+        finalMrNumber = await generateNextMRNumber();
       }
 
       const existingWithMr = await prisma.patient.findUnique({
@@ -350,8 +351,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const admissionNumber = await generateNextAdmissionNumber();
-
     const now = new Date();
     const effectiveAdmissionDate = val.admissionDate
       ? new Date(val.admissionDate)
@@ -361,6 +360,8 @@ export async function POST(request: NextRequest) {
       now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
 
     const admission = await prisma.$transaction(async (tx) => {
+      const admissionNumber = await allocateNextAdmissionNumber(tx);
+
       // Validate and atomically reserve bed if bedId is provided
       if (val.bedId) {
         const bed = await tx.bed.findUnique({
