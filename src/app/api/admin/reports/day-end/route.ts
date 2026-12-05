@@ -82,7 +82,6 @@ export async function GET(request: NextRequest) {
       admissions,
       discharges,
       expenses,
-      aptRevenueAgg,
       admRevenueAgg,
       expenseAgg,
     ] = await Promise.all([
@@ -136,11 +135,6 @@ export async function GET(request: NextRequest) {
           },
         },
       }),
-      prisma.appointment.aggregate({
-        where: aptWhere,
-        _sum: { consultationFee: true },
-        _count: { id: true },
-      }),
       prisma.admission.aggregate({
         where: { ...admWhere, admissionFee: { not: null } },
         _sum: { admissionFee: true },
@@ -155,8 +149,7 @@ export async function GET(request: NextRequest) {
 
     // Matches booking reason prefixes: "Ultrasound: …", "X-Ray: …", "Lab Test: …"
     const detectServiceCategory = (
-      reason: string | null | undefined,
-      _deptName?: string
+      reason: string | null | undefined
     ): { category: "OPD" | "ULTRASOUND" | "XRAY" | "LAB_TEST"; label: string } => {
       const r = (reason || "").toLowerCase().trim();
       if (
@@ -201,8 +194,7 @@ export async function GET(request: NextRequest) {
     const filteredAppointments = serviceCategoryFilter
       ? appointments.filter(
           (a) =>
-            detectServiceCategory(a.reason, a.department?.name).category ===
-            serviceCategoryFilter
+            detectServiceCategory(a.reason).category === serviceCategoryFilter
         )
       : appointments;
 
@@ -216,7 +208,7 @@ export async function GET(request: NextRequest) {
     let labFees = 0;
 
     for (const a of filteredAppointments) {
-      const { category } = detectServiceCategory(a.reason, a.department?.name);
+      const { category } = detectServiceCategory(a.reason);
       const fee = Number(a.consultationFee || 0);
       if (category === "ULTRASOUND") ultrasoundFees += fee;
       else if (category === "XRAY") xrayFees += fee;
@@ -361,7 +353,7 @@ export async function GET(request: NextRequest) {
       expenseCategoryBreakdown,
       itemizedLedger: {
         appointments: filteredAppointments.map((a) => {
-          const service = detectServiceCategory(a.reason, a.department.name);
+          const service = detectServiceCategory(a.reason);
           const created = new Date(a.createdAt);
           const pad = (n: number) => n.toString().padStart(2, "0");
           const formattedDateTime = `${created.getFullYear()}-${pad(created.getMonth() + 1)}-${pad(created.getDate())} ${pad(created.getHours())}:${pad(created.getMinutes())}:${pad(created.getSeconds())}`;

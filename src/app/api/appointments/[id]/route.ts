@@ -3,6 +3,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireAppointmentAccess } from "@/lib/appointment-auth";
 import { createAuditLog } from "@/lib/audit";
+import { allocateNextDoctorDailyToken } from "@/lib/appointment-token";
 import { AppointmentStatus } from "@prisma/client";
 
 const updateAppointmentSchema = z.object({
@@ -185,23 +186,13 @@ export async function PATCH(
       const newDate = new Date(`${appointmentDate}T00:00:00.000Z`);
       updateData.appointmentDate = newDate;
       const now = new Date();
-      updateData.appointmentTime = appointmentTime || now.toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      });
-
-      // Recalculate daily token for the new date
-      const latestApt = await prisma.appointment.findFirst({
-        where: { doctorId: existing.doctorId, appointmentDate: newDate },
-        orderBy: { tokenNumber: "desc" },
-        select: { tokenNumber: true },
-      });
-      const dayCount = await prisma.appointment.count({
-        where: { doctorId: existing.doctorId, appointmentDate: newDate },
-      });
-      const nextTokenNumber = Math.max((latestApt?.tokenNumber ?? 0) + 1, dayCount + 1);
-      updateData.tokenNumber = nextTokenNumber;
+      updateData.appointmentTime =
+        appointmentTime ||
+        now.toLocaleTimeString("en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        });
     } else if (appointmentTime) {
       updateData.appointmentTime = appointmentTime;
     }
@@ -213,6 +204,19 @@ export async function PATCH(
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Moving to a different calendar day → new per-doctor daily token for that day
+      if (appointmentDate) {
+        const newDate = updateData.appointmentDate as Date;
+        const existingDateKey = existing.appointmentDate.toISOString().slice(0, 10);
+        if (existingDateKey !== appointmentDate) {
+          updateData.tokenNumber = await allocateNextDoctorDailyToken(
+            tx,
+            existing.doctorId,
+            newDate
+          );
+        }
+      }
+
       const apt = await tx.appointment.update({
         where: { id: existing.id },
         data: updateData,

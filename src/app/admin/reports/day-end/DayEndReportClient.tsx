@@ -282,7 +282,10 @@ export default function DayEndReportClient() {
   );
 
   useEffect(() => {
-    void fetchDayEndReport();
+    // Defer so the effect does not synchronously setState during mount.
+    queueMicrotask(() => {
+      void fetchDayEndReport();
+    });
     // Initial load only — later changes go through Filter / service-type select.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -574,7 +577,7 @@ export default function DayEndReportClient() {
 
           <button
             type="button"
-            onClick={fetchDayEndReport}
+            onClick={() => void fetchDayEndReport()}
             disabled={isLoading}
             className="p-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg transition cursor-pointer"
             title="Refresh Data"

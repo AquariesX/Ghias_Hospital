@@ -6,6 +6,7 @@ import {
   requireAppointmentManage,
 } from "@/lib/appointment-auth";
 import { generateNextAppointmentNumber } from "@/lib/appointment-number";
+import { allocateNextDoctorDailyToken } from "@/lib/appointment-token";
 import { generateNextPatientNumber, generateNextMRNumber } from "@/lib/patient-number";
 import { createAuditLog } from "@/lib/audit";
 import { ensureDefaultOpdDepartment } from "@/lib/department-defaults";
@@ -15,6 +16,7 @@ import {
   AppointmentType,
   AppointmentStatus,
   EmergencyPriority,
+  Prisma,
 } from "@prisma/client";
 
 /** Empty strings → null so optional fields do not fail validation. */
@@ -578,93 +580,117 @@ export async function POST(request: NextRequest) {
     // 6. Generate sequential Appointment Number
     const appointmentNumber = await generateNextAppointmentNumber();
 
-    // 7. Atomic transaction: create appointment + timeline event + audit log
-    const appointment = await prisma.$transaction(async (tx) => {
-      // Calculate daily token number for this doctor on this appointmentDate (starts at 1 each day)
-      const latestApt = await tx.appointment.findFirst({
-        where: {
-          doctorId: doctor.id,
-          appointmentDate,
-        },
-        orderBy: { tokenNumber: "desc" },
-        select: { tokenNumber: true },
-      });
-
-      const dayCount = await tx.appointment.count({
-        where: {
-          doctorId: doctor.id,
-          appointmentDate,
-        },
-      });
-
-      const tokenNumber = Math.max((latestApt?.tokenNumber ?? 0) + 1, dayCount + 1);
-
-      // Determine fee: If explicit fee or customFee provided (for diagnostics or custom test rate), use it!
-      const explicitFee = data.fee != null && data.fee !== "" ? Number(data.fee) : (data.customFee != null && data.customFee !== "" ? Number(data.customFee) : null);
-      let calculatedFee = 0;
-
-      if (explicitFee !== null && !isNaN(explicitFee) && explicitFee >= 0) {
-        calculatedFee = explicitFee;
-      } else {
-        const regFee = doctor.regularFee ? Number(doctor.regularFee) : Number(doctor.consultationFee);
-        calculatedFee = regFee;
-        if (data.appointmentType === AppointmentType.EMERGENCY) {
-          calculatedFee = doctor.emergencyFee ? Number(doctor.emergencyFee) : Math.round(regFee * 1.5);
-        } else if (data.appointmentType === AppointmentType.FOLLOW_UP) {
-          calculatedFee = doctor.followUpFee ? Number(doctor.followUpFee) : Math.round(regFee * 0.5);
-        }
+    // Determine fee before the transaction (doctor fees are immutable for this request)
+    const explicitFee =
+      data.fee != null && data.fee !== ""
+        ? Number(data.fee)
+        : data.customFee != null && data.customFee !== ""
+          ? Number(data.customFee)
+          : null;
+    let calculatedFee = 0;
+    if (explicitFee !== null && !isNaN(explicitFee) && explicitFee >= 0) {
+      calculatedFee = explicitFee;
+    } else {
+      const regFee = doctor.regularFee
+        ? Number(doctor.regularFee)
+        : Number(doctor.consultationFee);
+      calculatedFee = regFee;
+      if (data.appointmentType === AppointmentType.EMERGENCY) {
+        calculatedFee = doctor.emergencyFee
+          ? Number(doctor.emergencyFee)
+          : Math.round(regFee * 1.5);
+      } else if (data.appointmentType === AppointmentType.FOLLOW_UP) {
+        calculatedFee = doctor.followUpFee
+          ? Number(doctor.followUpFee)
+          : Math.round(regFee * 0.5);
       }
+    }
 
-      const created = await tx.appointment.create({
-        data: {
-          appointmentNumber,
-          tokenNumber,
-          mrNumber: patient.mrNumber || null,
-          patient: { connect: { id: patient.id } },
-          doctor: { connect: { id: doctor.id } },
-          department: { connect: { id: department.id } },
-          appointmentType: data.appointmentType,
-          appointmentDate,
-          appointmentTime,
-          consultationFee: calculatedFee,
-          reason: appointmentReason,
-          status: initialStatus,
-          notes: data.notes,
-          isEmergency,
-          emergencyPriority,
-          emergencyReason,
-          immediateAttentionRequired: isEmergency && data.immediateAttentionRequired,
-          createdBy: { connect: { id: user.id } },
-        },
-        include: {
-          patient: true,
-          doctor: true,
-          department: true,
-          createdBy: {
-            select: { id: true, firstName: true, lastName: true, role: true },
-          },
-        },
-      });
+    // 7. Atomic transaction: per-doctor daily token + appointment + timeline
+    // Retry once on rare unique conflicts (simultaneous bookings for same doctor/day).
+    let appointment;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        appointment = await prisma.$transaction(async (tx) => {
+          const tokenNumber = await allocateNextDoctorDailyToken(
+            tx,
+            doctor.id,
+            appointmentDate
+          );
 
-      // Record patient longitudinal timeline event
-      const eventTitle = serviceLabel !== "OPD"
-        ? `${serviceLabel} Token #${tokenNumber} Issued`
-        : `OPD Token #${tokenNumber} Issued (${created.appointmentType})`;
+          const created = await tx.appointment.create({
+            data: {
+              appointmentNumber,
+              tokenNumber,
+              mrNumber: patient.mrNumber || null,
+              patient: { connect: { id: patient.id } },
+              doctor: { connect: { id: doctor.id } },
+              department: { connect: { id: department.id } },
+              appointmentType: data.appointmentType,
+              appointmentDate,
+              appointmentTime,
+              consultationFee: calculatedFee,
+              reason: appointmentReason,
+              status: initialStatus,
+              notes: data.notes,
+              isEmergency,
+              emergencyPriority,
+              emergencyReason,
+              immediateAttentionRequired:
+                isEmergency && data.immediateAttentionRequired,
+              createdBy: { connect: { id: user.id } },
+            },
+            include: {
+              patient: true,
+              doctor: true,
+              department: true,
+              createdBy: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  role: true,
+                },
+              },
+            },
+          });
 
-      await tx.timelineEvent.create({
-        data: {
-          patientId: patient.id,
-          eventType: "APPOINTMENT_SCHEDULED",
-          title: eventTitle,
-          description: `Token #${tokenNumber} (${created.appointmentNumber}) booked for Dr. ${doctor.firstName} ${doctor.lastName} (${department.name}) on ${dateStr} at ${appointmentTime}. Fee: PKR ${created.consultationFee}. Service/Reason: ${appointmentReason}`,
-          entityId: created.id,
-          performerName: `${user.firstName} ${user.lastName}`,
-          performerRole: user.role,
-        },
-      });
+          const eventTitle =
+            serviceLabel !== "OPD"
+              ? `${serviceLabel} Token #${tokenNumber} Issued`
+              : `OPD Token #${tokenNumber} Issued (${created.appointmentType})`;
 
-      return created;
-    });
+          await tx.timelineEvent.create({
+            data: {
+              patientId: patient.id,
+              eventType: "APPOINTMENT_SCHEDULED",
+              title: eventTitle,
+              description: `Token #${tokenNumber} (${created.appointmentNumber}) booked for Dr. ${doctor.firstName} ${doctor.lastName} (${department.name}) on ${dateStr} at ${appointmentTime}. Fee: PKR ${created.consultationFee}. Service/Reason: ${appointmentReason}`,
+              entityId: created.id,
+              performerName: `${user.firstName} ${user.lastName}`,
+              performerRole: user.role,
+            },
+          });
+
+          return created;
+        });
+        break;
+      } catch (err) {
+        const isUniqueTokenConflict =
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === "P2002" &&
+          Array.isArray(err.meta?.target) &&
+          (err.meta?.target as string[]).includes("tokenNumber");
+        if (!isUniqueTokenConflict || attempt === 1) throw err;
+      }
+    }
+
+    if (!appointment) {
+      return NextResponse.json(
+        { error: "Failed to allocate appointment token. Please try again." },
+        { status: 500 }
+      );
+    }
 
     // Calculate queue position for today's appointment
     let queuePosition = 1;

@@ -351,7 +351,8 @@ model Appointment {
   appointmentType AppointmentType   @default(REGULAR)
   appointmentDate DateTime          @db.Date
   appointmentTime String            // e.g. "10:30 AM"
-  tokenNumber     Int?              // Daily sequential token number (1, 2, 3... resets each day)
+  /// Per-doctor daily token (1, 2, 3…); independent sequence per doctorId + appointmentDate
+  tokenNumber     Int?
 
   /// Immutable snapshot of the doctor's consultation fee at the moment the appointment is booked.
   consultationFee Decimal           @db.Decimal(10, 2)
@@ -376,6 +377,7 @@ model Appointment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([doctorId, appointmentDate, tokenNumber])
   @@index([appointmentNumber])
   @@index([mrNumber])
   @@index([patientId])
