@@ -337,7 +337,11 @@ model Patient {
 model Appointment {
   id                String            @id @default(uuid())
   appointmentNumber String            @unique // e.g. "APT-2026-000001"
-  mrNumber          String?           // Patient Medical Record Number (e.g. "MR-000123")
+  mrNumber          String?           // Patient permanent Medical Record Number (e.g. "MR-000123")
+  /// Service-category visit number: OPD-000001 / USG-000001 / XR-000001 / LAB-000001
+  serviceRecordNumber String?         @unique
+  /// Booking service category that owns the serviceRecordNumber sequence
+  serviceCategory     String?         // OPD | ULTRASOUND | XRAY | LAB_TEST
 
   patientId String
   patient   Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
@@ -380,6 +384,8 @@ model Appointment {
   @@unique([doctorId, appointmentDate, tokenNumber])
   @@index([appointmentNumber])
   @@index([mrNumber])
+  @@index([serviceRecordNumber])
+  @@index([serviceCategory])
   @@index([patientId])
   @@index([doctorId])
   @@index([departmentId])

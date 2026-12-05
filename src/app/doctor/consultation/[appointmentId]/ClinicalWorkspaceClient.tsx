@@ -109,6 +109,8 @@ interface AppointmentData {
   id: string;
   appointmentNumber: string;
   tokenNumber?: number | null;
+  serviceRecordNumber?: string | null;
+  serviceCategory?: string | null;
   appointmentDate: string;
   appointmentTime: string;
   appointmentType: string;
@@ -1673,6 +1675,8 @@ export default function ClinicalWorkspaceClient({ appointmentId, doctor }: Props
           data={{
             appointmentNumber: appointment.appointmentNumber,
             tokenNumber: appointment.tokenNumber || 1,
+            serviceRecordNumber: appointment.serviceRecordNumber || null,
+            serviceCategory: appointment.serviceCategory || null,
             mrNumber: patient.mrNumber,
             patientNumber: patient.patientNumber,
             patientName: `${patient.firstName} ${patient.lastName}`.trim(),

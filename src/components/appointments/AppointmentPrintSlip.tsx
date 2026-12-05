@@ -18,6 +18,8 @@ export interface AppointmentSlipData {
   queuePosition?: number | string | null;
   mrNumber?: string | null;
   patientNumber?: string | null;
+  serviceRecordNumber?: string | null;
+  serviceCategory?: string | null;
   patientName: string;
   patientPhone: string;
   patientGender?: string | null;
@@ -109,6 +111,8 @@ export default function AppointmentPrintSlip({
     tokenNumber: data.tokenNumber,
     departmentName: data.departmentName,
     appointmentType: data.appointmentType,
+    serviceRecordNumber: data.serviceRecordNumber,
+    serviceCategory: data.serviceCategory,
     timestamp: formattedTimestamp,
     doctor: {
       doctorNameEnglish: data.doctorName.startsWith("Dr")
@@ -125,6 +129,8 @@ export default function AppointmentPrintSlip({
     patient: {
       mrNumber: data.mrNumber,
       patientNumber: data.patientNumber,
+      serviceRecordNumber: data.serviceRecordNumber,
+      serviceCategory: data.serviceCategory,
       fullName: data.patientName,
       guardianName: data.guardianName,
       relationType: data.relationType,
@@ -152,7 +158,10 @@ export default function AppointmentPrintSlip({
       id="appointment-print-slip"
       data={{
         tokenNumber: data.tokenNumber,
-        slipNumber: data.appointmentNumber || data.tokenNumber,
+        slipNumber:
+          data.serviceRecordNumber ||
+          data.appointmentNumber ||
+          data.tokenNumber,
         mrNumber: data.mrNumber || data.patientNumber || "---",
         dateTime: data.createdAt || (data.appointmentDate ? `${data.appointmentDate} ${data.appointmentTime || ""}` : new Date()),
         doctorName: data.doctorName,

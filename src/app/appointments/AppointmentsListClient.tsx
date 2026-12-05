@@ -19,6 +19,8 @@ interface AppointmentItem {
   id: string;
   appointmentNumber: string;
   tokenNumber?: number | null;
+  serviceRecordNumber?: string | null;
+  serviceCategory?: string | null;
   appointmentType: "REGULAR" | "FOLLOW_UP" | "EMERGENCY";
   appointmentDate: string;
   appointmentTime: string;
@@ -528,15 +530,22 @@ export default function AppointmentsListClient({
                 {appointments.map((apt) => (
                   <tr key={apt.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        {apt.tokenNumber ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-black font-mono bg-teal-50 text-teal-800 border border-teal-200" title={`Daily Token #${apt.tokenNumber}`}>
-                            #{apt.tokenNumber}
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center gap-2">
+                          {apt.tokenNumber ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-black font-mono bg-teal-50 text-teal-800 border border-teal-200" title={`Daily Token #${apt.tokenNumber}`}>
+                              #{apt.tokenNumber}
+                            </span>
+                          ) : null}
+                          <Link href={`/appointments/${apt.id}`} className="font-mono font-black text-teal-900 hover:underline">
+                            {apt.serviceRecordNumber || apt.appointmentNumber}
+                          </Link>
+                        </div>
+                        {apt.serviceRecordNumber ? (
+                          <span className="text-[10px] font-mono text-slate-400 pl-0.5">
+                            {apt.appointmentNumber}
                           </span>
                         ) : null}
-                        <Link href={`/appointments/${apt.id}`} className="font-mono font-bold text-teal-800 hover:underline">
-                          {apt.appointmentNumber}
-                        </Link>
                       </div>
                     </td>
 
@@ -799,6 +808,8 @@ export default function AppointmentsListClient({
           data={{
             appointmentNumber: printSlipApt.appointmentNumber,
             tokenNumber: printSlipApt.tokenNumber || 1,
+            serviceRecordNumber: printSlipApt.serviceRecordNumber || null,
+            serviceCategory: printSlipApt.serviceCategory || null,
             mrNumber: printSlipApt.patient.mrNumber || printSlipApt.patient.patientNumber,
             patientNumber: printSlipApt.patient.patientNumber,
             patientName: `${printSlipApt.patient.firstName} ${printSlipApt.patient.lastName}`,

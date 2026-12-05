@@ -8,6 +8,10 @@ import {
 import { generateNextAppointmentNumber } from "@/lib/appointment-number";
 import { allocateNextDoctorDailyToken } from "@/lib/appointment-token";
 import { generateNextPatientNumber, generateNextMRNumber } from "@/lib/patient-number";
+import {
+  allocateNextServiceRecordNumber,
+  normalizeServiceRecordCategory,
+} from "@/lib/service-record-number";
 import { createAuditLog } from "@/lib/audit";
 import { ensureDefaultOpdDepartment } from "@/lib/department-defaults";
 import { isUuid } from "@/lib/id";
@@ -141,6 +145,7 @@ export async function GET(request: NextRequest) {
     if (search) {
       where.OR = [
         { appointmentNumber: { contains: search, mode: "insensitive" } },
+        { serviceRecordNumber: { contains: search, mode: "insensitive" } },
         { mrNumber: { contains: search, mode: "insensitive" } },
         {
           patient: {
@@ -606,12 +611,19 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 7. Atomic transaction: per-doctor daily token + appointment + timeline
-    // Retry once on rare unique conflicts (simultaneous bookings for same doctor/day).
+    const bookingServiceCategory = normalizeServiceRecordCategory(
+      data.serviceCategory || serviceLabel
+    );
+
+    // 7. Atomic transaction: service record # + per-doctor daily token + appointment
+    // Retry on rare unique conflicts (simultaneous bookings).
     let appointment;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         appointment = await prisma.$transaction(async (tx) => {
+          const { serviceCategory: svcCategory, serviceRecordNumber } =
+            await allocateNextServiceRecordNumber(tx, bookingServiceCategory);
+
           const tokenNumber = await allocateNextDoctorDailyToken(
             tx,
             doctor.id,
@@ -622,6 +634,8 @@ export async function POST(request: NextRequest) {
             data: {
               appointmentNumber,
               tokenNumber,
+              serviceRecordNumber,
+              serviceCategory: svcCategory,
               mrNumber: patient.mrNumber || null,
               patient: { connect: { id: patient.id } },
               doctor: { connect: { id: doctor.id } },
@@ -657,15 +671,15 @@ export async function POST(request: NextRequest) {
 
           const eventTitle =
             serviceLabel !== "OPD"
-              ? `${serviceLabel} Token #${tokenNumber} Issued`
-              : `OPD Token #${tokenNumber} Issued (${created.appointmentType})`;
+              ? `${serviceLabel} ${serviceRecordNumber} · Token #${tokenNumber} Issued`
+              : `OPD ${serviceRecordNumber} · Token #${tokenNumber} Issued (${created.appointmentType})`;
 
           await tx.timelineEvent.create({
             data: {
               patientId: patient.id,
               eventType: "APPOINTMENT_SCHEDULED",
               title: eventTitle,
-              description: `Token #${tokenNumber} (${created.appointmentNumber}) booked for Dr. ${doctor.firstName} ${doctor.lastName} (${department.name}) on ${dateStr} at ${appointmentTime}. Fee: PKR ${created.consultationFee}. Service/Reason: ${appointmentReason}`,
+              description: `${serviceRecordNumber} · Token #${tokenNumber} (${created.appointmentNumber}) booked for Dr. ${doctor.firstName} ${doctor.lastName} (${department.name}) on ${dateStr} at ${appointmentTime}. Fee: PKR ${created.consultationFee}. Service/Reason: ${appointmentReason}`,
               entityId: created.id,
               performerName: `${user.firstName} ${user.lastName}`,
               performerRole: user.role,
@@ -676,12 +690,13 @@ export async function POST(request: NextRequest) {
         });
         break;
       } catch (err) {
-        const isUniqueTokenConflict =
+        const isUniqueConflict =
           err instanceof Prisma.PrismaClientKnownRequestError &&
           err.code === "P2002" &&
           Array.isArray(err.meta?.target) &&
-          (err.meta?.target as string[]).includes("tokenNumber");
-        if (!isUniqueTokenConflict || attempt === 1) throw err;
+          ((err.meta?.target as string[]).includes("tokenNumber") ||
+            (err.meta?.target as string[]).includes("serviceRecordNumber"));
+        if (!isUniqueConflict || attempt === 2) throw err;
       }
     }
 

@@ -144,6 +144,8 @@ export default function AppointmentBookingWizard({
   const [isLookingUpMR, setIsLookingUpMR] = useState(false);
   const [mrLookupStatus, setMrLookupStatus] = useState<{ found: boolean; message: string } | null>(null);
   const [suggestingMR, setSuggestingMR] = useState(false);
+  /** Preview of next OPD/USG/XR/LAB record number for the selected service */
+  const [nextServiceRecordPreview, setNextServiceRecordPreview] = useState<string | null>(null);
 
   // Service Selection: OPD | ULTRASOUND | XRAY | LAB_TEST
   const [serviceCategory, setServiceCategory] = useState<ServiceCategory>("OPD");
@@ -499,26 +501,70 @@ export default function AppointmentBookingWizard({
     }
   };
 
-  // Suggest Next MR Number
+  const serviceRecordShortLabel =
+    serviceCategory === "ULTRASOUND"
+      ? "USG"
+      : serviceCategory === "XRAY"
+        ? "XR"
+        : serviceCategory === "LAB_TEST"
+          ? "LAB"
+          : "OPD";
+
+  // Peek next service-record number whenever category changes (preview only)
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch(
+          `/api/patients/next-number?serviceCategory=${serviceCategory}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const next =
+          data.serviceRecordNumber || data.data?.serviceRecordNumber || null;
+        if (!cancelled) setNextServiceRecordPreview(next);
+      } catch {
+        // Preview is best-effort
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [serviceCategory]);
+
+  // Suggest next service-category record number (+ optional new MR for walk-ins)
   const handleSuggestMR = async () => {
     setSuggestingMR(true);
     try {
-      const res = await fetch("/api/patients/next-number");
+      const res = await fetch(
+        `/api/patients/next-number?serviceCategory=${serviceCategory}`
+      );
       if (res.ok) {
         const data = await res.json();
+        const nextService =
+          data.serviceRecordNumber || data.data?.serviceRecordNumber;
         const nextMR = data.mrNumber || data.data?.mrNumber;
-        if (nextMR) {
+        if (nextService) setNextServiceRecordPreview(nextService);
+        // Only prefill MR when registering a brand-new walk-in (no selected patient)
+        if (nextMR && !selectedPatientId) {
           setPatientMR(nextMR);
-          setSelectedPatientId(null);
           setSelectedPatientMR(null);
           setMrLookupStatus({
             found: false,
-            message: `Suggested new MR #${nextMR}. Enter patient demographics below.`,
+            message: `Next ${serviceRecordShortLabel} visit will be ${nextService || "assigned on booking"}. Suggested permanent MR #${nextMR} for a new patient — clear/replace if looking up an existing MR.`,
+          });
+        } else if (nextService) {
+          setMrLookupStatus({
+            found: Boolean(selectedPatientId),
+            message: selectedPatientId
+              ? `Registered patient kept. Next ${serviceRecordShortLabel} record on booking: ${nextService}.`
+              : `Next ${serviceRecordShortLabel} record on booking: ${nextService}.`,
           });
         }
       }
     } catch (err) {
-      console.error("Failed to suggest MR:", err);
+      console.error("Failed to suggest next service number:", err);
     } finally {
       setSuggestingMR(false);
     }
@@ -670,6 +716,9 @@ export default function AppointmentBookingWizard({
         id: data.appointment.id,
         appointmentNumber: data.appointment.appointmentNumber,
         tokenNumber: data.appointment.tokenNumber ?? data.queuePosition ?? 1,
+        serviceRecordNumber: data.appointment.serviceRecordNumber || null,
+        serviceCategory:
+          data.appointment.serviceCategory || serviceCategory || null,
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
         patientAge: patientAge.trim() || (data.appointment.patient?.dateOfBirth
@@ -700,6 +749,7 @@ export default function AppointmentBookingWizard({
         reason: finalReason,
         queuePosition: data.queuePosition || 1,
       });
+      setNextServiceRecordPreview(null);
     } catch {
       setSubmitError("Network error while booking appointment. Please try again.");
     } finally {
@@ -729,6 +779,7 @@ export default function AppointmentBookingWizard({
     setTestFee("0");
     setSelectedLabTestIds([]);
     setSelectedImagingIds([]);
+    setNextServiceRecordPreview(null);
     setSuccessData(null);
     setSubmitError(null);
     setFieldErrors({});
@@ -911,11 +962,23 @@ export default function AppointmentBookingWizard({
                 onClick={handleSuggestMR}
                 disabled={suggestingMR}
                 className="text-[11px] font-semibold text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-md border border-teal-200 transition cursor-pointer disabled:opacity-50"
-                title="Auto-suggest the next sequential hospital MR number"
+                title={`Preview the next ${serviceRecordShortLabel} service record number for this category`}
               >
-                {suggestingMR ? "Generating..." : "+ Next Available MR"}
+                {suggestingMR
+                  ? "Generating..."
+                  : `+ Next Available ${serviceRecordShortLabel}`}
               </button>
             </div>
+            {nextServiceRecordPreview && (
+              <p className="text-[11px] font-semibold text-teal-800 bg-teal-50/80 border border-teal-100 rounded-lg px-2.5 py-1.5 font-mono">
+                Next {serviceRecordShortLabel} record (preview):{" "}
+                <span className="font-black">{nextServiceRecordPreview}</span>
+                <span className="font-sans font-medium text-teal-700">
+                  {" "}
+                  — final number is assigned on booking. Patient permanent MR stays unchanged for returning patients.
+                </span>
+              </p>
+            )}
 
             <div className="flex items-center gap-2">
               <div className="relative flex-1">

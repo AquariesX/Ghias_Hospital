@@ -95,6 +95,8 @@ export default function AppointmentPrintPageClient({
           tokenNumber: apt.tokenNumber || 1,
           departmentName: apt.department?.name,
           appointmentType: apt.appointmentType,
+          serviceRecordNumber: apt.serviceRecordNumber || null,
+          serviceCategory: apt.serviceCategory || null,
           timestamp: formattedTimestamp,
           doctor: {
             doctorNameEnglish: apt.doctor.firstName.startsWith("Dr")
@@ -111,6 +113,8 @@ export default function AppointmentPrintPageClient({
           patient: {
             mrNumber: apt.patient?.mrNumber || apt.mrNumber,
             patientNumber: apt.patient?.patientNumber,
+            serviceRecordNumber: apt.serviceRecordNumber || null,
+            serviceCategory: apt.serviceCategory || null,
             fullName: `${apt.patient?.firstName || ""} ${apt.patient?.lastName || ""}`.trim(),
             guardianName:
               apt.patient?.relatedPersonName ||

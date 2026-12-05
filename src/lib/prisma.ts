@@ -4,7 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 
 // Bump whenever Prisma models change so the hot-reload singleton is discarded.
-const SCHEMA_REVISION = "2026-12-04-v6b-imaging-test-catalog-fix";
+const SCHEMA_REVISION = "2026-12-06-v7-service-record-numbers";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;

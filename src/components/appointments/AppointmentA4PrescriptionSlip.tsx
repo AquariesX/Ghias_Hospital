@@ -30,6 +30,9 @@ export interface DoctorSlipTemplate {
 export interface PatientSlipDetails {
   mrNumber?: string | null;
   patientNumber?: string | null;
+  /** Service visit number e.g. OPD-000001 (preferred display over permanent MR) */
+  serviceRecordNumber?: string | null;
+  serviceCategory?: string | null;
   fullName: string;
   guardianName?: string | null;
   relationType?: string | null;
@@ -55,6 +58,8 @@ export interface A4PrescriptionSlipData {
   tokenNumber: number | string;
   departmentName?: string | null;
   appointmentType?: string | null;
+  serviceRecordNumber?: string | null;
+  serviceCategory?: string | null;
   timestamp: string;
 
   doctor: DoctorSlipTemplate;
@@ -198,6 +203,27 @@ export default function AppointmentA4PrescriptionSlip({
     ? data.departmentName?.trim() || "Diagnostic"
     : `OPD — ${appointmentTypeLabel}`;
 
+  const recordNumberLabel = (() => {
+    const record =
+      data.serviceRecordNumber || data.patient.serviceRecordNumber || "";
+    if (!record) return "MR # :";
+    const cat = String(
+      data.serviceCategory || data.patient.serviceCategory || ""
+    ).toUpperCase();
+    const n = String(record).toUpperCase();
+    if (cat.includes("ULTRA") || cat === "USG" || n.startsWith("USG-"))
+      return "USG # :";
+    if (
+      cat.includes("XRAY") ||
+      cat.includes("X-RAY") ||
+      cat === "XR" ||
+      n.startsWith("XR-")
+    )
+      return "XR # :";
+    if (cat.includes("LAB") || n.startsWith("LAB-")) return "LAB # :";
+    return "OPD # :";
+  })();
+
   const genderDisplay = data.patient.gender
     ? data.patient.gender.charAt(0).toUpperCase() +
       data.patient.gender.slice(1).toLowerCase()
@@ -304,8 +330,13 @@ export default function AppointmentA4PrescriptionSlip({
       <section className="w-full py-1 text-[11px] leading-snug text-black shrink-0">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 justify-between">
           <InlinePair
-            label="MR # :"
-            value={data.patient.mrNumber || data.patient.patientNumber}
+            label={recordNumberLabel}
+            value={
+              data.serviceRecordNumber ||
+              data.patient.serviceRecordNumber ||
+              data.patient.mrNumber ||
+              data.patient.patientNumber
+            }
             mono
           />
           <span

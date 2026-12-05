@@ -23,6 +23,8 @@ interface AppointmentData {
   id: string;
   appointmentNumber: string;
   tokenNumber?: number | null;
+  serviceRecordNumber?: string | null;
+  serviceCategory?: string | null;
   appointmentType: "REGULAR" | "FOLLOW_UP" | "EMERGENCY";
   appointmentDate: string;
   appointmentTime: string;
@@ -112,6 +114,8 @@ export default function AppointmentDetailsClient({
   const slipData: AppointmentSlipData = {
     appointmentNumber: appointment.appointmentNumber,
     tokenNumber: appointment.tokenNumber || 1,
+    serviceRecordNumber: appointment.serviceRecordNumber || null,
+    serviceCategory: appointment.serviceCategory || null,
     mrNumber: appointment.patient.mrNumber || appointment.patient.patientNumber,
     patientNumber: appointment.patient.patientNumber,
     patientName: `${appointment.patient.firstName} ${appointment.patient.lastName}`,
@@ -272,21 +276,34 @@ export default function AppointmentDetailsClient({
             ) : null}
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                Appointment Number
+                {appointment.serviceRecordNumber
+                  ? "Service Record #"
+                  : "Appointment Number"}
               </span>
               <div className="inline-flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-lg border border-white/15">
                 <span className="font-mono text-xl font-bold text-teal-300">
-                  {appointment.appointmentNumber}
+                  {appointment.serviceRecordNumber ||
+                    appointment.appointmentNumber}
                 </span>
                 <button
                   type="button"
-                  onClick={() => copyToClipboard(appointment.appointmentNumber)}
+                  onClick={() =>
+                    copyToClipboard(
+                      appointment.serviceRecordNumber ||
+                        appointment.appointmentNumber
+                    )
+                  }
                   className="p-1 text-slate-300 hover:text-white"
-                  title="Copy Appointment #"
+                  title="Copy record number"
                 >
                   {copied ? <Check className="w-4 h-4 text-teal-400" /> : <Copy className="w-4 h-4" />}
                 </button>
               </div>
+              {appointment.serviceRecordNumber ? (
+                <span className="text-[10px] font-mono text-slate-400 mt-1 block">
+                  {appointment.appointmentNumber}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
