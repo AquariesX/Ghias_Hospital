@@ -167,12 +167,36 @@ export default function AppointmentA4PrescriptionSlip({
     return `${raw} Yrs`;
   })();
 
-  const serviceLabel = (() => {
-    if (data.departmentName?.trim()) return data.departmentName.trim();
-    if (data.appointmentType === "EMERGENCY") return "Emergency";
-    if (data.appointmentType === "FOLLOW_UP") return "Follow Up";
-    return "Out Door";
+  /** Normalize saved AppointmentType → REGULAR | FOLLOW-UP | EMERGENCY */
+  const appointmentTypeLabel = (() => {
+    const raw = String(data.appointmentType || "REGULAR")
+      .trim()
+      .toUpperCase()
+      .replace(/[\s-]+/g, "_");
+    if (raw === "EMERGENCY") return "EMERGENCY";
+    if (raw === "FOLLOW_UP" || raw === "FOLLOWUP") return "FOLLOW-UP";
+    return "REGULAR";
   })();
+
+  const isEmergencyType = appointmentTypeLabel === "EMERGENCY";
+
+  /** Diagnostics keep their service name; OPD shows "OPD — {TYPE}". */
+  const isDiagnosticService = (() => {
+    const d = (data.departmentName || "").toLowerCase();
+    return (
+      d.includes("ultrasound") ||
+      d.includes("sonography") ||
+      d.includes("radiology") ||
+      d.includes("x-ray") ||
+      d.includes("xray") ||
+      d.includes("pathology") ||
+      /\blab\b/.test(d)
+    );
+  })();
+
+  const serviceLabel = isDiagnosticService
+    ? data.departmentName?.trim() || "Diagnostic"
+    : `OPD — ${appointmentTypeLabel}`;
 
   const genderDisplay = data.patient.gender
     ? data.patient.gender.charAt(0).toUpperCase() +
@@ -284,7 +308,15 @@ export default function AppointmentA4PrescriptionSlip({
             value={data.patient.mrNumber || data.patient.patientNumber}
             mono
           />
-          <span className="font-bold uppercase tracking-wide">{serviceLabel}</span>
+          <span
+            className={`shrink-0 uppercase tracking-wide text-black ${
+              isEmergencyType
+                ? "font-black text-[12px] underline underline-offset-2 decoration-2 decoration-black"
+                : "font-bold text-[11px]"
+            }`}
+          >
+            {serviceLabel}
+          </span>
           <InlinePair label="Token # :" value={data.tokenNumber} mono />
           <InlinePair
             label="Contact No :"
