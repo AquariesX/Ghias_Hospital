@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewPatients } from "@/lib/rbac";
 import prisma from "@/lib/prisma";
+import { admissionWhereByIdOrNumber } from "@/lib/admission-number";
 import DischargeSummaryPrintClient from "./DischargeSummaryPrintClient";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ interface Props {
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
   const adm = await prisma.admission.findFirst({
-    where: { OR: [{ id }, { admissionNumber: id }] },
+    where: admissionWhereByIdOrNumber(id),
     include: { patient: true },
   });
   if (!adm) return { title: "Discharge Summary Not Found — GIAS Hospital" };
@@ -30,7 +31,7 @@ export default async function DischargeSummaryPage({ params }: Props) {
   const { id } = await params;
 
   const admission = await prisma.admission.findFirst({
-    where: { OR: [{ id }, { admissionNumber: id }] },
+    where: admissionWhereByIdOrNumber(id),
     include: {
       patient: true,
       doctor: {

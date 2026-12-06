@@ -1,69 +1,111 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "./prisma";
+import {
+  decodeRecordNumberParam,
+  karachiYearSuffix,
+} from "./record-year";
+
+/**
+ * Lookup by UUID or admission number. Decodes %2F so slash year suffixes
+ * (IPD-000001/026) do not break path/query resolution.
+ */
+export function admissionWhereByIdOrNumber(rawId: string): {
+  OR: Array<{ id: string } | { admissionNumber: string }>;
+} {
+  const decoded = decodeRecordNumberParam(rawId) || rawId;
+  const variants = Array.from(new Set([rawId, decoded].filter(Boolean)));
+  return {
+    OR: variants.flatMap((v) => [{ id: v }, { admissionNumber: v }]),
+  };
+}
 
 const IPD_PREFIX = "IPD";
 
-function formatAdmissionNumber(seq: number): string {
-  return `${IPD_PREFIX}-${String(seq).padStart(6, "0")}`;
+export type AdmissionNumberNowOptions = { now?: Date };
+
+/** Format: IPD-000001/026 */
+export function formatAdmissionNumber(seq: number, yearSuffix: string): string {
+  return `${IPD_PREFIX}-${String(seq).padStart(6, "0")}/${yearSuffix}`;
 }
 
 /**
- * Extracts the numeric sequence from an IPD admission number
- * (e.g. "IPD-000001" -> 1). Legacy ADM-YYYY-###### values return 0
- * so they do not affect the new independent IPD sequence.
+ * Parse IPD-######[/YYY]. Legacy IPD-###### → yearSuffix null.
+ * ADM-YYYY-###### and other legacy formats → seq 0.
  */
-function extractIpdSequence(numStr: string): number {
-  const match = numStr.match(/^IPD-(\d+)$/i);
-  if (!match) return 0;
-  const n = parseInt(match[1], 10);
-  return Number.isNaN(n) ? 0 : n;
+export function parseAdmissionNumber(
+  numStr: string
+): { seq: number; yearSuffix: string | null } {
+  const match = numStr.match(/^IPD-(\d+)(?:\/(\d{3}))?$/i);
+  if (!match) return { seq: 0, yearSuffix: null };
+  const seq = parseInt(match[1], 10);
+  if (Number.isNaN(seq)) return { seq: 0, yearSuffix: null };
+  return { seq, yearSuffix: match[2] ? match[2] : null };
 }
 
-async function maxIpdSequence(
-  client: Prisma.TransactionClient | typeof prisma
+async function maxIpdSequenceForYear(
+  client: Prisma.TransactionClient | typeof prisma,
+  yearSuffix: string
 ): Promise<number> {
   const rows = await client.admission.findMany({
     where: {
       admissionNumber: { startsWith: `${IPD_PREFIX}-` },
     },
-    select: { admissionNumber: true },
+    select: { admissionNumber: true, createdAt: true },
     orderBy: { createdAt: "desc" },
-    take: 200,
+    take: 500,
   });
 
   let max = 0;
   for (const row of rows) {
-    const n = extractIpdSequence(row.admissionNumber);
-    if (n > max) max = n;
+    const parsed = parseAdmissionNumber(row.admissionNumber);
+    if (parsed.seq <= 0) continue;
+    if (parsed.yearSuffix === yearSuffix) {
+      if (parsed.seq > max) max = parsed.seq;
+      continue;
+    }
+    // Legacy IPD-######: attribute to Karachi year of createdAt
+    if (
+      parsed.yearSuffix === null &&
+      karachiYearSuffix(row.createdAt) === yearSuffix
+    ) {
+      if (parsed.seq > max) max = parsed.seq;
+    }
   }
   return max;
 }
 
 /**
  * Peek the next IPD admission number without allocating (UI preview).
- * Approximate under concurrency — booking allocates authoritatively server-side.
  */
-export async function peekNextAdmissionNumber(): Promise<string> {
-  const max = await maxIpdSequence(prisma);
-  return formatAdmissionNumber(max + 1);
+export async function peekNextAdmissionNumber(
+  options?: AdmissionNumberNowOptions
+): Promise<string> {
+  const now = options?.now ?? new Date();
+  const yearSuffix = karachiYearSuffix(now);
+  const max = await maxIpdSequenceForYear(prisma, yearSuffix);
+  return formatAdmissionNumber(max + 1, yearSuffix);
 }
 
 /**
  * Allocate the next persistent IPD admission number.
- * - Format: IPD-000001, IPD-000002, ...
- * - Independent of OPD / USG / XR / LAB service record sequences
- * - Never resets daily; previously issued numbers are never reused
+ * - Format: IPD-000001/026 (Asia/Karachi year)
+ * - Independent annual sequence; resets each new calendar year
+ * - Continues current-year legacy IPD-###### without duplicates
+ * - Never reuses previously issued numbers (including cancelled)
  * - Transaction advisory lock prevents simultaneous duplicates
- * - Preserves legacy ADM-YYYY-###### historical records
  */
 export async function allocateNextAdmissionNumber(
-  tx: Prisma.TransactionClient
+  tx: Prisma.TransactionClient,
+  options?: AdmissionNumberNowOptions
 ): Promise<string> {
-  const lockKey = "admission-record:IPD";
+  const now = options?.now ?? new Date();
+  const yearSuffix = karachiYearSuffix(now);
+  const lockKey = `admission-record:IPD:${yearSuffix}`;
+
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
-  let next = (await maxIpdSequence(tx)) + 1;
-  let candidate = formatAdmissionNumber(next);
+  let next = (await maxIpdSequenceForYear(tx, yearSuffix)) + 1;
+  let candidate = formatAdmissionNumber(next, yearSuffix);
 
   while (
     await tx.admission.findFirst({
@@ -72,7 +114,7 @@ export async function allocateNextAdmissionNumber(
     })
   ) {
     next += 1;
-    candidate = formatAdmissionNumber(next);
+    candidate = formatAdmissionNumber(next, yearSuffix);
   }
 
   return candidate;
@@ -80,8 +122,9 @@ export async function allocateNextAdmissionNumber(
 
 /**
  * @deprecated Prefer allocateNextAdmissionNumber(tx) inside a transaction.
- * Kept for callers that need a non-transactional preview-style generate.
  */
-export async function generateNextAdmissionNumber(): Promise<string> {
-  return peekNextAdmissionNumber();
+export async function generateNextAdmissionNumber(
+  options?: AdmissionNumberNowOptions
+): Promise<string> {
+  return peekNextAdmissionNumber(options);
 }

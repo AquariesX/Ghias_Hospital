@@ -2,6 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import prisma from "@/lib/prisma";
+import { admissionWhereByIdOrNumber } from "@/lib/admission-number";
 import type { ComponentProps } from "react";
 import InpatientTreatmentClient from "./InpatientTreatmentClient";
 
@@ -16,7 +17,7 @@ interface Props {
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
   const adm = await prisma.admission.findFirst({
-    where: { OR: [{ id }, { admissionNumber: id }] },
+    where: admissionWhereByIdOrNumber(id),
     include: { patient: true },
   });
   if (!adm) return { title: "Inpatient Not Found — GHIAS Hospital" };
@@ -45,7 +46,7 @@ export default async function StaffInpatientTreatmentPage({ params }: Props) {
   });
 
   const admission = await prisma.admission.findFirst({
-    where: { OR: [{ id }, { admissionNumber: id }] },
+    where: admissionWhereByIdOrNumber(id),
     include: {
       patient: true,
       doctor: {

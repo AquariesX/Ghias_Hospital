@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewPatients } from "@/lib/rbac";
 import prisma from "@/lib/prisma";
+import { admissionWhereByIdOrNumber } from "@/lib/admission-number";
 import AssessmentSheetPrintClient from "./AssessmentSheetPrintClient";
 
 
@@ -14,7 +15,7 @@ interface Props {
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
   const adm = await prisma.admission.findFirst({
-    where: { OR: [{ id }, { admissionNumber: id }] },
+    where: admissionWhereByIdOrNumber(id),
     include: { patient: true },
   });
   if (!adm) return { title: "Assessment Sheet Not Found — Ghias Hospital" };
@@ -31,7 +32,7 @@ export default async function AssessmentSheetPage({ params }: Props) {
   const { id } = await params;
 
   const admission = await prisma.admission.findFirst({
-    where: { OR: [{ id }, { admissionNumber: id }] },
+    where: admissionWhereByIdOrNumber(id),
     include: {
       patient: true,
       doctor: {

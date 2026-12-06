@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import prisma from "@/lib/prisma";
+import { admissionWhereByIdOrNumber } from "@/lib/admission-number";
 import DischargeWorkflowForm from "./DischargeWorkflowForm";
 import { ArrowLeft } from "lucide-react";
 
@@ -15,7 +16,7 @@ interface Props {
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
   const adm = await prisma.admission.findFirst({
-    where: { OR: [{ id }, { admissionNumber: id }] },
+    where: admissionWhereByIdOrNumber(id),
     include: { patient: true },
   });
   if (!adm) return { title: "Discharge Workflow — GHIAS Hospital" };
@@ -33,7 +34,7 @@ export default async function DischargeDecisionPage({ params }: Props) {
 
   const [admission, activeDoctors] = await Promise.all([
     prisma.admission.findFirst({
-      where: { OR: [{ id }, { admissionNumber: id }] },
+      where: admissionWhereByIdOrNumber(id),
       include: {
         patient: true,
         doctor: {

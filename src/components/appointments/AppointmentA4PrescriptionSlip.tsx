@@ -255,7 +255,7 @@ export default function AppointmentA4PrescriptionSlip({
       <header className="w-full grid grid-cols-[1fr_auto_1fr] gap-x-2 items-start pb-1.5 shrink-0">
         {/* Left — English credentials */}
         <div className="text-left min-w-0 pt-0.5">
-          <h2 className="text-[14px] sm:text-[15px] font-bold leading-snug tracking-tight text-black">
+          <h2 className="text-[17px] sm:text-[18px] font-black leading-snug tracking-tight text-black">
             {doctorNameEn}
           </h2>
           {qualEn && (
@@ -395,28 +395,24 @@ export default function AppointmentA4PrescriptionSlip({
 
           <div className="mt-3 shrink-0">
             <FieldLine
-              label="CCF :"
+              label="SPO :"
               value={data.vitals?.ccf || data.vitals?.clinicalNotes}
               underlineLabel
             />
           </div>
 
-          <div className="mt-4 flex-1 flex flex-col min-h-0 overflow-hidden">
-            <h4 className="text-[12px] font-bold underline underline-offset-[3px] decoration-black tracking-wide shrink-0">
-              Advise
-            </h4>
-            {data.vitals?.advice ? (
-              <p className="mt-1.5 text-[10.5px] leading-relaxed whitespace-pre-wrap shrink-0">
-                {data.vitals.advice}
-              </p>
-            ) : null}
-            {/* Absolute lines — do not add intrinsic height that can force a 2nd print page */}
-            <div className="mt-2 flex-1 relative min-h-0 overflow-hidden" aria-hidden="true">
-              <div className="absolute inset-0 flex flex-col justify-start gap-[9px] opacity-40">
-                <div className="border-b border-black/50 w-full" />
-                <div className="border-b border-black/50 w-full" />
-                <div className="border-b border-black/50 w-full" />
-                <div className="border-b border-black/50 w-full" />
+          {/* Remaining height: center Advise vertically between SPO and column bottom */}
+          <div className="flex-1 min-h-0 flex flex-col justify-center overflow-hidden">
+            <div className="flex flex-col shrink-0">
+              <h4 className="text-[12px] font-bold underline underline-offset-[3px] decoration-black tracking-wide shrink-0">
+                Advise
+              </h4>
+              {data.vitals?.advice ? (
+                <p className="mt-1.5 text-[10.5px] leading-relaxed whitespace-pre-wrap shrink-0">
+                  {data.vitals.advice}
+                </p>
+              ) : null}
+              <div className="mt-2 flex flex-col gap-[9px] opacity-40" aria-hidden="true">
                 <div className="border-b border-black/50 w-full" />
                 <div className="border-b border-black/50 w-full" />
                 <div className="border-b border-black/50 w-full" />
@@ -473,7 +469,7 @@ export default function AppointmentA4PrescriptionSlip({
                 <p className="text-[9.5px] font-semibold text-black/80 leading-tight">
                   Doctor&apos;s Signature &amp; Stamp
                 </p>
-                <p className="text-[10px] font-bold text-black mt-0.5 leading-tight">
+                <p className="text-[12px] font-black text-black mt-0.5 leading-tight">
                   {doctorNameEn}
                 </p>
                 {desigEn ? (

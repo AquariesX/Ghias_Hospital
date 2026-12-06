@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { admissionWhereByIdOrNumber } from "@/lib/admission-number";
 import { getCurrentUser } from "@/lib/auth";
 import { MedicationAdminStatus } from "@prisma/client";
 
@@ -39,7 +40,7 @@ export async function GET(
 
     // Verify admission exists
     const admission = await prisma.admission.findFirst({
-      where: { OR: [{ id }, { admissionNumber: id }] },
+      where: admissionWhereByIdOrNumber(id),
       select: {
         id: true,
         admissionNumber: true,
@@ -151,7 +152,7 @@ export async function POST(
 
     // Verify admission exists
     const admission = await prisma.admission.findFirst({
-      where: { OR: [{ id }, { admissionNumber: id }] },
+      where: admissionWhereByIdOrNumber(id),
       include: {
         patient: {
           select: {

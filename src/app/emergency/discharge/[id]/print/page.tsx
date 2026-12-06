@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { admissionWhereByIdOrNumber } from "@/lib/admission-number";
 import EmergencyDischargePrintClient from "./EmergencyDischargePrintClient";
 import { EmergencyDischargeDocumentData } from "@/components/emergency/EmergencyDischargeDocument";
 
@@ -44,9 +45,7 @@ export default async function EmergencyDischargePrintPage({ params }: PrintPageP
   // If not found directly, check if ID matches an Admission with associated emergencyTriages
   if (!triage) {
     const admission = await prisma.admission.findFirst({
-      where: {
-        OR: [{ id }, { admissionNumber: id }],
-      },
+      where: admissionWhereByIdOrNumber(id),
       include: {
         patient: true,
         emergencyTriages: {

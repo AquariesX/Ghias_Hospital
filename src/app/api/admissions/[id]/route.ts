@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { admissionWhereByIdOrNumber } from "@/lib/admission-number";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewPatients } from "@/lib/rbac";
 import { createAuditLog } from "@/lib/audit";
@@ -69,7 +70,7 @@ export async function GET(
 
     const admission = await prisma.admission.findFirst({
       where: {
-        OR: [{ id }, { admissionNumber: id }],
+        ...admissionWhereByIdOrNumber(id),
       },
       include: {
         patient: {
@@ -201,7 +202,7 @@ export async function PUT(
     }
 
     const existing = await prisma.admission.findFirst({
-      where: { OR: [{ id }, { admissionNumber: id }] },
+      where: admissionWhereByIdOrNumber(id),
     });
     if (!existing) {
       return NextResponse.json({ error: "Admission not found" }, { status: 404 });
