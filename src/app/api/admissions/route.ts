@@ -5,10 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canViewPatients } from "@/lib/rbac";
 import { createAuditLog } from "@/lib/audit";
 import { allocateNextAdmissionNumber } from "@/lib/admission-number";
-import {
-  generateNextMRNumber,
-  generateNextPatientNumber,
-} from "@/lib/patient-number";
+import { describePrismaWriteError } from "@/lib/prisma-errors";
 import { AdmissionSource, AdmissionStatus, BedStatus, Prisma } from "@prisma/client";
 
 const createAdmissionSchema = z.object({
@@ -222,94 +219,26 @@ export async function POST(request: NextRequest) {
 
     const val = result.data;
 
-    // Find or create patient
-    let patient = null;
-    if (val.patientId) {
-      patient = await prisma.patient.findUnique({
-        where: { id: val.patientId },
-      });
-      if (!patient) {
-        return NextResponse.json(
-          { error: "Selected patient was not found." },
-          { status: 404 }
-        );
-      }
+    // Admissions require an existing registered patient (looked up by doctor + MR).
+    // Never silently create a patient or issue a new MR here.
+    if (!val.patientId) {
+      return NextResponse.json(
+        {
+          error:
+            "Select an existing patient using MR-issuing doctor + MR number before admitting. Register new patients via OPD first.",
+        },
+        { status: 400 }
+      );
     }
 
+    const patient = await prisma.patient.findUnique({
+      where: { id: val.patientId },
+    });
     if (!patient) {
-      if (!val.patientName || !val.patientName.trim()) {
-        return NextResponse.json({ error: "Patient Name is required" }, { status: 400 });
-      }
-
-      // Auto-issue permanent MR when not provided — admission ID is IPD-######, not MR.
-      let finalMrNumber = val.mrNumber?.trim() || "";
-      if (!finalMrNumber) {
-        finalMrNumber = await generateNextMRNumber();
-      }
-
-      const existingWithMr = await prisma.patient.findUnique({
-        where: { mrNumber: finalMrNumber },
-      });
-      if (existingWithMr) {
-        return NextResponse.json(
-          { error: `MR Number "${finalMrNumber}" is already registered to another patient (${existingWithMr.firstName} ${existingWithMr.lastName}). If this is an existing patient, please search and select them to admit.` },
-          { status: 409 }
-        );
-      }
-
-      // If CNIC is provided, ensure it does not conflict with another existing patient
-      if (val.cnic?.trim()) {
-        const cleanCnic = val.cnic.trim();
-        const existingWithCnic = await prisma.patient.findFirst({
-          where: { cnic: cleanCnic },
-          select: { id: true, firstName: true, lastName: true, mrNumber: true, patientNumber: true },
-        });
-        if (existingWithCnic) {
-          return NextResponse.json(
-            {
-              error: `A patient with CNIC "${cleanCnic}" is already registered (${existingWithCnic.firstName} ${existingWithCnic.lastName}, MR# ${existingWithCnic.mrNumber || existingWithCnic.patientNumber}). Please search and select the patient if admitting them, or verify the CNIC.`,
-            },
-            { status: 409 }
-          );
-        }
-      }
-
-      const patientNumber = await generateNextPatientNumber();
-
-      const trimmedName = val.patientName.trim();
-      const nameParts = trimmedName.split(/\s+/);
-      const firstName = nameParts[0] || "Patient";
-      const lastName = nameParts.slice(1).join(" ") || ".";
-
-      let dob = new Date("1995-01-01");
-      if (val.age) {
-        const parsedAge = parseInt(String(val.age), 10);
-        if (!isNaN(parsedAge) && parsedAge >= 0 && parsedAge <= 130) {
-          const currentYear = new Date().getFullYear();
-          dob = new Date(`${currentYear - parsedAge}-01-01`);
-        }
-      }
-
-      patient = await prisma.patient.create({
-        data: {
-          patientNumber,
-          mrNumber: finalMrNumber,
-          firstName,
-          lastName,
-          gender: val.gender || "MALE",
-          dateOfBirth: dob,
-          phone: val.phone?.trim() || "N/A",
-          cnic: val.cnic?.trim() || null,
-          address: val.address?.trim() || null,
-          relationType: val.relationType?.trim() || "Father",
-          relatedPersonName: val.fatherHusbandName?.trim() || null,
-          bloodGroup: "B_POSITIVE",
-          emergencyContactName: val.fatherHusbandName?.trim() || trimmedName,
-          emergencyContactPhone: val.phone?.trim() || "N/A",
-          emergencyContactRelation: val.relationType?.trim() || "Guardian",
-          status: "ACTIVE",
-        },
-      });
+      return NextResponse.json(
+        { error: "Selected patient was not found." },
+        { status: 404 }
+      );
     }
 
     // Guard 1: Cannot admit a patient whose status is DECEASED
@@ -523,7 +452,10 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof NextResponse) return error;
     console.error("POST /api/admissions error:", error);
-    const message = error instanceof Error ? error.message : "Failed to create admission";
-    return NextResponse.json({ error: message }, { status: 400 });
+    const mapped = describePrismaWriteError(error, "admission");
+    return NextResponse.json(
+      { error: mapped.error, code: mapped.code },
+      { status: mapped.status }
+    );
   }
 }

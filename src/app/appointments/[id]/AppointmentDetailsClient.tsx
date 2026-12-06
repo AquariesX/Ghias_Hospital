@@ -23,6 +23,7 @@ interface AppointmentData {
   id: string;
   appointmentNumber: string;
   tokenNumber?: number | null;
+  mrNumber?: string | null;
   serviceRecordNumber?: string | null;
   serviceCategory?: string | null;
   appointmentType: "REGULAR" | "FOLLOW_UP" | "EMERGENCY";
@@ -71,7 +72,7 @@ interface AppointmentData {
     roomNumber: string | null;
     phone: string;
     email: string;
-  };
+  } | null;
   department: {
     id: string;
     name: string;
@@ -125,16 +126,18 @@ export default function AppointmentDetailsClient({
     guardianName: appointment.patient.relatedPersonName || appointment.patient.emergencyContactName,
     relationType: appointment.patient.relationType || appointment.patient.emergencyContactRelation,
     address: appointment.patient.address,
-    doctorName: `Dr. ${appointment.doctor.firstName} ${appointment.doctor.lastName}`,
-    specialization: appointment.doctor.specialization,
+    doctorName: appointment.doctor
+      ? `Dr. ${appointment.doctor.firstName} ${appointment.doctor.lastName}`
+      : "SELF",
+    specialization: appointment.doctor?.specialization || "Self Referred",
     departmentName: appointment.department.name,
-    roomNumber: appointment.doctor.roomNumber,
-    qualificationsEnglish: appointment.doctor.qualifications,
-    designationEnglish: appointment.doctor.designationEnglish,
-    doctorNameUrdu: appointment.doctor.nameUrdu,
-    specializationUrdu: appointment.doctor.specializationUrdu,
-    qualificationsUrdu: appointment.doctor.qualificationsUrdu,
-    subSpecialtyUrdu: appointment.doctor.subSpecialtyUrdu,
+    roomNumber: appointment.doctor?.roomNumber || null,
+    qualificationsEnglish: appointment.doctor?.qualifications,
+    designationEnglish: appointment.doctor?.designationEnglish,
+    doctorNameUrdu: appointment.doctor?.nameUrdu,
+    specializationUrdu: appointment.doctor?.specializationUrdu,
+    qualificationsUrdu: appointment.doctor?.qualificationsUrdu,
+    subSpecialtyUrdu: appointment.doctor?.subSpecialtyUrdu,
     appointmentDate: appointment.appointmentDate,
     appointmentTime: appointment.appointmentTime,
     appointmentType: appointment.appointmentType,
@@ -276,34 +279,29 @@ export default function AppointmentDetailsClient({
             ) : null}
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                {appointment.serviceRecordNumber
-                  ? "Service Record #"
-                  : "Appointment Number"}
+                MR Number
               </span>
               <div className="inline-flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-lg border border-white/15">
                 <span className="font-mono text-xl font-bold text-teal-300">
-                  {appointment.serviceRecordNumber ||
-                    appointment.appointmentNumber}
+                  {appointment.patient.mrNumber ||
+                    appointment.mrNumber ||
+                    "SELF"}
                 </span>
                 <button
                   type="button"
                   onClick={() =>
                     copyToClipboard(
-                      appointment.serviceRecordNumber ||
-                        appointment.appointmentNumber
+                      appointment.patient.mrNumber ||
+                        appointment.mrNumber ||
+                        "SELF"
                     )
                   }
                   className="p-1 text-slate-300 hover:text-white"
-                  title="Copy record number"
+                  title="Copy MR number"
                 >
                   {copied ? <Check className="w-4 h-4 text-teal-400" /> : <Copy className="w-4 h-4" />}
                 </button>
               </div>
-              {appointment.serviceRecordNumber ? (
-                <span className="text-[10px] font-mono text-slate-400 mt-1 block">
-                  {appointment.appointmentNumber}
-                </span>
-              ) : null}
             </div>
           </div>
         </div>
@@ -380,14 +378,13 @@ export default function AppointmentDetailsClient({
                   {appointment.patient.firstName} {appointment.patient.lastName}
                 </p>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500 font-semibold">Primary MR #:</span>
+                  <span className="text-xs text-slate-500 font-semibold">MR #:</span>
                   <span className="font-mono font-bold text-xs bg-teal-50 text-teal-800 border border-teal-200 px-2.5 py-0.5 rounded-md">
-                    {appointment.patient.mrNumber || appointment.patient.patientNumber}
+                    {appointment.mrNumber ||
+                      appointment.patient.mrNumber ||
+                      "—"}
                   </span>
                 </div>
-                <p className="text-xs font-mono text-slate-500">
-                  System ID: {appointment.patient.patientNumber}
-                </p>
                 <p className="text-xs text-slate-600">
                   Gender: {appointment.patient.gender} | Blood: {appointment.patient.bloodGroup}
                 </p>
@@ -411,22 +408,27 @@ export default function AppointmentDetailsClient({
 
               <div className="text-sm space-y-1.5">
                 <p className="font-bold text-slate-900 text-base">
-                  Dr. {appointment.doctor.firstName} {appointment.doctor.lastName}
+                  {appointment.doctor
+                    ? `Dr. ${appointment.doctor.firstName} ${appointment.doctor.lastName}`
+                    : "SELF"}
                 </p>
                 <p className="text-xs text-slate-700 font-medium">
-                  {appointment.doctor.specialization}
+                  {appointment.doctor?.specialization || "Self Referred"}
                 </p>
                 <p className="text-xs text-slate-600">
                   Department: <strong>{appointment.department.name}</strong>
                 </p>
-                {appointment.doctor.roomNumber && (
+                {appointment.doctor?.roomNumber && (
                   <p className="text-xs text-slate-600">
-                    Consultation Room: <strong>{appointment.doctor.roomNumber}</strong>
+                    Consultation Room:{" "}
+                    <strong>{appointment.doctor.roomNumber}</strong>
                   </p>
                 )}
-                <p className="text-xs text-slate-500">
-                  Physician ID: {appointment.doctor.doctorNumber}
-                </p>
+                {appointment.doctor && (
+                  <p className="text-xs text-slate-500">
+                    Physician ID: {appointment.doctor.doctorNumber}
+                  </p>
+                )}
               </div>
             </div>
 

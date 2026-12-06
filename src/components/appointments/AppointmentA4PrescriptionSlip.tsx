@@ -30,7 +30,7 @@ export interface DoctorSlipTemplate {
 export interface PatientSlipDetails {
   mrNumber?: string | null;
   patientNumber?: string | null;
-  /** Service visit number e.g. OPD-000001 (preferred display over permanent MR) */
+  /** Legacy service visit number — not shown as patient identifier */
   serviceRecordNumber?: string | null;
   serviceCategory?: string | null;
   fullName: string;
@@ -203,26 +203,14 @@ export default function AppointmentA4PrescriptionSlip({
     ? data.departmentName?.trim() || "Diagnostic"
     : `OPD — ${appointmentTypeLabel}`;
 
-  const recordNumberLabel = (() => {
-    const record =
-      data.serviceRecordNumber || data.patient.serviceRecordNumber || "";
-    if (!record) return "MR # :";
-    const cat = String(
-      data.serviceCategory || data.patient.serviceCategory || ""
-    ).toUpperCase();
-    const n = String(record).toUpperCase();
-    if (cat.includes("ULTRA") || cat === "USG" || n.startsWith("USG-"))
-      return "USG # :";
-    if (
-      cat.includes("XRAY") ||
-      cat.includes("X-RAY") ||
-      cat === "XR" ||
-      n.startsWith("XR-")
-    )
-      return "XR # :";
-    if (cat.includes("LAB") || n.startsWith("LAB-")) return "LAB # :";
-    return "OPD # :";
-  })();
+  const recordNumberLabel = "MR # :";
+  const isSelfSlip =
+    String(data.doctor.doctorNameEnglish || "")
+      .trim()
+      .toUpperCase() === "SELF" ||
+    String(data.patient.mrNumber || data.serviceRecordNumber || "")
+      .trim()
+      .toUpperCase() === "SELF";
 
   const genderDisplay = data.patient.gender
     ? data.patient.gender.charAt(0).toUpperCase() +
@@ -332,10 +320,9 @@ export default function AppointmentA4PrescriptionSlip({
           <InlinePair
             label={recordNumberLabel}
             value={
-              data.serviceRecordNumber ||
-              data.patient.serviceRecordNumber ||
-              data.patient.mrNumber ||
-              data.patient.patientNumber
+              isSelfSlip
+                ? "SELF"
+                : data.patient.mrNumber || "—"
             }
             mono
           />

@@ -18,7 +18,6 @@ import {
   ArrowLeft,
   Sparkles,
   BedDouble,
-  Hash,
   Activity,
   Layers,
   TestTube2,
@@ -99,20 +98,6 @@ interface Department {
   doctors: Doctor[];
 }
 
-interface PatientSearchMatch {
-  id: string;
-  patientNumber: string;
-  mrNumber: string | null;
-  firstName: string;
-  lastName: string;
-  phone: string;
-  gender?: string | null;
-  dateOfBirth?: string | null;
-  address?: string | null;
-  relationType?: string | null;
-  relatedPersonName?: string | null;
-}
-
 interface SuccessData extends AppointmentSlipData {
   id: string;
   queuePosition: number;
@@ -140,12 +125,15 @@ export default function AppointmentBookingWizard({
   const [patientGuardianName, setPatientGuardianName] = useState("");
   const [patientAddress, setPatientAddress] = useState("");
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
-  const [selectedPatientMR, setSelectedPatientMR] = useState<string | null>(null);
   const [isLookingUpMR, setIsLookingUpMR] = useState(false);
   const [mrLookupStatus, setMrLookupStatus] = useState<{ found: boolean; message: string } | null>(null);
-  const [suggestingMR, setSuggestingMR] = useState(false);
-  /** Preview of next OPD/USG/XR/LAB record number for the selected service */
-  const [nextServiceRecordPreview, setNextServiceRecordPreview] = useState<string | null>(null);
+  /** Preview of next doctor-scoped MR (new OPD patients only) */
+  const [nextMrPreview, setNextMrPreview] = useState<string | null>(null);
+  /** OPD consultation vs diagnostic appointment tests */
+  const [bookingMode, setBookingMode] = useState<"OPD" | "APPOINTMENT_TEST">("OPD");
+  const [isSelfReferred, setIsSelfReferred] = useState(false);
+  /** Returning vs new OPD patient */
+  const [opdPatientMode, setOpdPatientMode] = useState<"RETURNING" | "NEW">("RETURNING");
 
   // Service Selection: OPD | ULTRASOUND | XRAY | LAB_TEST
   const [serviceCategory, setServiceCategory] = useState<ServiceCategory>("OPD");
@@ -236,7 +224,6 @@ export default function AppointmentBookingWizard({
             setPatientName(`${data.patient.firstName} ${data.patient.lastName}`);
             setPatientPhone(data.patient.phone || "");
             const mr = data.patient.mrNumber || data.patient.patientNumber;
-            setSelectedPatientMR(mr);
             setPatientMR(mr);
             if (data.patient.dateOfBirth) {
               const a = ageYearsFromDateOfBirth(data.patient.dateOfBirth);
@@ -291,12 +278,13 @@ export default function AppointmentBookingWizard({
     return list;
   }, [departments, directDoctors]);
 
-  // Auto-select first doctor if none currently selected
+  // Auto-select first doctor if none selected (skip Self-referred tests)
   useEffect(() => {
+    if (isSelfReferred) return;
     if (!selectedDoctorId && allDoctors.length > 0) {
       queueMicrotask(() => setSelectedDoctorId(allDoctors[0].id));
     }
-  }, [allDoctors, selectedDoctorId]);
+  }, [allDoctors, selectedDoctorId, isSelfReferred]);
 
   // Selected doctor object
   const selectedDoctor = allDoctors.find((d) => d.id === selectedDoctorId);
@@ -432,10 +420,10 @@ export default function AppointmentBookingWizard({
     }
   };
 
-  const handleClearSelectedPatient = () => {
+  /** Clears looked-up / filled patient identity (keeps MR text unless wipeMr). */
+  const clearPatientIdentity = (options?: { wipeMr?: boolean }) => {
     setSelectedPatientId(null);
-    setSelectedPatientMR(null);
-    setPatientMR("");
+    if (options?.wipeMr) setPatientMR("");
     setPatientName("");
     setPatientPhone("");
     setPatientAge("");
@@ -446,83 +434,34 @@ export default function AppointmentBookingWizard({
     setMrLookupStatus(null);
   };
 
-  // Lookup Patient by MR Number directly
-  const handleLookupMR = async (overrideMR?: string) => {
-    const val = (overrideMR !== undefined ? overrideMR : patientMR).trim();
-    if (!val) {
-      setMrLookupStatus(null);
-      return;
-    }
-    setIsLookingUpMR(true);
-    try {
-      const res = await fetch(`/api/patients?search=${encodeURIComponent(val)}&limit=5`);
-      if (res.ok) {
-        const json = await res.json();
-        const list: PatientSearchMatch[] = json.patients || json.data || [];
-        const match = list.find((p) =>
-          (p.mrNumber && p.mrNumber.toLowerCase() === val.toLowerCase()) ||
-          (p.patientNumber && p.patientNumber.toLowerCase() === val.toLowerCase())
-        );
-
-        if (match) {
-          setSelectedPatientId(match.id);
-          setPatientName(`${match.firstName} ${match.lastName}`);
-          setPatientPhone(match.phone || "");
-          const cleanMR = match.mrNumber || match.patientNumber;
-          setSelectedPatientMR(cleanMR);
-          setPatientMR(cleanMR);
-          if (match.dateOfBirth) {
-            const a = ageYearsFromDateOfBirth(match.dateOfBirth);
-            if (a !== null) setPatientAge(String(a));
-          }
-          if (match.gender === "MALE" || match.gender === "FEMALE" || match.gender === "OTHER") {
-            setPatientGender(match.gender);
-          }
-          if (match.address) setPatientAddress(match.address);
-          if (match.relationType) setPatientRelationType(match.relationType);
-          if (match.relatedPersonName) setPatientGuardianName(match.relatedPersonName);
-          setMrLookupStatus({
-            found: true,
-            message: `Found registered patient: ${match.firstName} ${match.lastName} (${match.phone || "No phone"})`,
-          });
-          return;
-        }
-      }
-      setSelectedPatientId(null);
-      setSelectedPatientMR(null);
-      setMrLookupStatus({
-        found: false,
-        message: `MR #${val} is unregistered. Enter demographics below to book & register walk-in patient.`,
-      });
-    } catch (err) {
-      console.error("Failed to lookup MR number:", err);
-    } finally {
-      setIsLookingUpMR(false);
-    }
+  const handleClearSelectedPatient = () => {
+    clearPatientIdentity({ wipeMr: true });
   };
 
-  const serviceRecordShortLabel =
-    serviceCategory === "ULTRASOUND"
-      ? "USG"
-      : serviceCategory === "XRAY"
-        ? "XR"
-        : serviceCategory === "LAB_TEST"
-          ? "LAB"
-          : "OPD";
+  const needsMrLookup =
+    (bookingMode === "OPD" && opdPatientMode === "RETURNING") ||
+    (bookingMode === "APPOINTMENT_TEST" && !isSelfReferred);
 
-  // Peek next service-record number whenever category changes (preview only)
+  const patientFieldsLocked = Boolean(selectedPatientId) && needsMrLookup;
+
+  const bookingBlockedForLookup = needsMrLookup && !selectedPatientId;
+
+  // Peek next doctor-scoped MR when doctor selected for new OPD registration
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      if (bookingMode !== "OPD" || !selectedDoctorId || opdPatientMode !== "NEW") {
+        if (!cancelled) setNextMrPreview(null);
+        return;
+      }
       try {
         const res = await fetch(
-          `/api/patients/next-number?serviceCategory=${serviceCategory}`
+          `/api/patients/next-number?doctorId=${encodeURIComponent(selectedDoctorId)}`
         );
         if (!res.ok) return;
         const data = await res.json();
-        const next =
-          data.serviceRecordNumber || data.data?.serviceRecordNumber || null;
-        if (!cancelled) setNextServiceRecordPreview(next);
+        const next = data.mrNumber || data.data?.mrNumber || null;
+        if (!cancelled) setNextMrPreview(next);
       } catch {
         // Preview is best-effort
       }
@@ -531,42 +470,59 @@ export default function AppointmentBookingWizard({
     return () => {
       cancelled = true;
     };
-  }, [serviceCategory]);
+  }, [bookingMode, selectedDoctorId, opdPatientMode]);
 
-  // Suggest next service-category record number (+ optional new MR for walk-ins)
-  const handleSuggestMR = async () => {
-    setSuggestingMR(true);
+  const handleDoctorMrLookup = async () => {
+    if (isSelfReferred) return;
+    if (!selectedDoctorId) {
+      setMrLookupStatus({
+        found: false,
+        message: "Select the MR-issuing doctor before looking up an MR.",
+      });
+      return;
+    }
+    if (!patientMR.trim()) return;
+    setIsLookingUpMR(true);
+    setMrLookupStatus(null);
     try {
       const res = await fetch(
-        `/api/patients/next-number?serviceCategory=${serviceCategory}`
+        `/api/patients/lookup?doctorId=${encodeURIComponent(selectedDoctorId)}&mrNumber=${encodeURIComponent(patientMR.trim())}`
       );
-      if (res.ok) {
-        const data = await res.json();
-        const nextService =
-          data.serviceRecordNumber || data.data?.serviceRecordNumber;
-        const nextMR = data.mrNumber || data.data?.mrNumber;
-        if (nextService) setNextServiceRecordPreview(nextService);
-        // Only prefill MR when registering a brand-new walk-in (no selected patient)
-        if (nextMR && !selectedPatientId) {
-          setPatientMR(nextMR);
-          setSelectedPatientMR(null);
-          setMrLookupStatus({
-            found: false,
-            message: `Next ${serviceRecordShortLabel} visit will be ${nextService || "assigned on booking"}. Suggested permanent MR #${nextMR} for a new patient — clear/replace if looking up an existing MR.`,
-          });
-        } else if (nextService) {
-          setMrLookupStatus({
-            found: Boolean(selectedPatientId),
-            message: selectedPatientId
-              ? `Registered patient kept. Next ${serviceRecordShortLabel} record on booking: ${nextService}.`
-              : `Next ${serviceRecordShortLabel} record on booking: ${nextService}.`,
-          });
-        }
+      const data = await res.json();
+      if (!res.ok || !data.patient) {
+        setSelectedPatientId(null);
+        setMrLookupStatus({
+          found: false,
+          message: data.error || "Patient not found for this doctor and MR.",
+        });
+        return;
       }
+      const p = data.patient;
+      setSelectedPatientId(p.id);
+      setPatientMR(p.mrNumber || "");
+      setPatientName(`${p.firstName} ${p.lastName}`.trim());
+      setPatientPhone(p.phone || "");
+      setPatientAge(
+        p.dateOfBirth ? String(ageYearsFromDateOfBirth(p.dateOfBirth)) : ""
+      );
+      setPatientGender(
+        p.gender === "FEMALE" || p.gender === "OTHER" ? p.gender : "MALE"
+      );
+      setPatientAddress(p.address || "");
+      setPatientRelationType(p.relationType || "Father");
+      setPatientGuardianName(p.relatedPersonName || "");
+      setMrLookupStatus({
+        found: true,
+        message: `Loaded ${p.firstName} ${p.lastName} (MR ${p.mrNumber})`,
+      });
     } catch (err) {
-      console.error("Failed to suggest next service number:", err);
+      console.error("Doctor MR lookup failed:", err);
+      setMrLookupStatus({
+        found: false,
+        message: "Lookup failed. Please try again.",
+      });
     } finally {
-      setSuggestingMR(false);
+      setIsLookingUpMR(false);
     }
   };
 
@@ -587,10 +543,17 @@ export default function AppointmentBookingWizard({
       nextFieldErrors.patientPhone = [PAKISTANI_PHONE_HINT];
     }
 
-    const isDiag = serviceCategory !== "OPD";
+    const isDiag = bookingMode === "APPOINTMENT_TEST";
 
-    if (serviceCategory === "OPD" && !selectedDoctorId) {
+    if (!isSelfReferred && !selectedDoctorId) {
       nextFieldErrors.doctorId = ["Please select a doctor."];
+    }
+    if (needsMrLookup && !selectedPatientId) {
+      nextFieldErrors.patientMR = [
+        bookingMode === "OPD"
+          ? "Look up the returning patient with doctor + MR, or switch to New Patient."
+          : "Look up the patient with doctor + MR before booking a test.",
+      ];
     }
 
     const manualDocFee = doctorFeeInput.trim() !== "" && !isNaN(Number(doctorFeeInput)) ? Number(doctorFeeInput) : doctorFees.active;
@@ -630,15 +593,17 @@ export default function AppointmentBookingWizard({
 
     const effectiveFeeNum = isDiag ? Number(testFee) : manualDocFee;
 
-    // Determine target doctor
-    const effectiveDoctorId = selectedDoctorId || (allDoctors.length > 0 ? allDoctors[0].id : "");
-    if (!effectiveDoctorId) {
-      setFieldErrors({ doctorId: ["No doctors are available in the system."] });
-      setSubmitError("No doctors are available in the system.");
+    // Single source of truth: selectedDoctorId (required unless Self)
+    const effectiveDoctorId = isSelfReferred ? "" : selectedDoctorId;
+    if (!isSelfReferred && !effectiveDoctorId) {
+      setFieldErrors({ doctorId: ["Please select a doctor."] });
+      setSubmitError("Please select a doctor.");
       return;
     }
 
-    const chosenDoc = allDoctors.find((d) => d.id === effectiveDoctorId);
+    const chosenDoc = effectiveDoctorId
+      ? allDoctors.find((d) => d.id === effectiveDoctorId)
+      : undefined;
     const safeDepartmentId =
       chosenDoc?.departmentId && isUuid(chosenDoc.departmentId)
         ? chosenDoc.departmentId
@@ -673,7 +638,7 @@ export default function AppointmentBookingWizard({
         : reason.trim() || "Doctor Consultation";
 
       const payload = {
-        mrNumber: patientMR.trim() || null,
+        mrNumber: isSelfReferred ? null : patientMR.trim() || null,
         patientId: selectedPatientId || null,
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
@@ -682,11 +647,16 @@ export default function AppointmentBookingWizard({
         address: patientAddress.trim() || null,
         relationType: patientRelationType.trim() || null,
         relatedPersonName: patientGuardianName.trim() || null,
-        doctorId: effectiveDoctorId,
+        doctorId: isSelfReferred ? null : effectiveDoctorId,
+        // OPD: same doctor issues MR (new) / is used for lookup (returning) and attends
+        mrIssuingDoctorId: isSelfReferred ? null : effectiveDoctorId,
+        isSelfReferred,
+        registerNewPatient:
+          bookingMode === "OPD" && opdPatientMode === "NEW" && !selectedPatientId,
         departmentId: safeDepartmentId ?? null,
         appointmentDate,
         reason: finalReason,
-        serviceCategory,
+        serviceCategory: isDiag ? serviceCategory : "OPD",
         testName: isDiag ? resolvedTestName : null,
         fee: effectiveFeeNum,
         appointmentType: isDiag ? "REGULAR" : appointmentType,
@@ -726,20 +696,40 @@ export default function AppointmentBookingWizard({
           : null),
         patientGender: patientGender || data.appointment.patient?.gender || "MALE",
         patientNumber: data.appointment.patient?.patientNumber || "PAT-NEW",
-        mrNumber: data.appointment.patient?.mrNumber || patientMR.trim() || null,
+        mrNumber: isSelfReferred
+          ? "SELF"
+          : data.appointment.patient?.mrNumber || patientMR.trim() || null,
         guardianName: patientGuardianName.trim() || data.appointment.patient?.relatedPersonName || data.appointment.patient?.emergencyContactName || null,
         relationType: patientRelationType.trim() || data.appointment.patient?.relationType || data.appointment.patient?.emergencyContactRelation || "S/O",
         address: patientAddress.trim() || data.appointment.patient?.address || null,
-        doctorName: chosenDoc ? (chosenDoc.firstName.startsWith("Dr") ? `${chosenDoc.firstName} ${chosenDoc.lastName}` : `Dr. ${chosenDoc.firstName} ${chosenDoc.lastName}`) : "Attending Doctor",
-        specialization: chosenDoc?.specialization,
-        departmentName: isDiag ? (catLabel === "Lab Test" ? "Pathology / Lab" : "Radiology & Imaging") : (chosenDoc?.departmentName || "General OPD"),
+        doctorName: isSelfReferred
+          ? "SELF"
+          : chosenDoc
+            ? chosenDoc.firstName.startsWith("Dr")
+              ? `${chosenDoc.firstName} ${chosenDoc.lastName}`
+              : `Dr. ${chosenDoc.firstName} ${chosenDoc.lastName}`
+            : "Attending Doctor",
+        specialization: isSelfReferred ? "Self Referred" : chosenDoc?.specialization,
+        departmentName: isDiag
+          ? catLabel === "Lab Test"
+            ? "Pathology / Lab"
+            : "Radiology & Imaging"
+          : chosenDoc?.departmentName || "General OPD",
         roomNumber: chosenDoc?.roomNumber || null,
         qualificationsEnglish: chosenDoc?.qualifications,
         designationEnglish: chosenDoc?.designationEnglish,
-        doctorNameUrdu: chosenDoc?.nameUrdu || data.appointment.doctor?.nameUrdu,
-        specializationUrdu: chosenDoc?.specializationUrdu || data.appointment.doctor?.specializationUrdu,
-        qualificationsUrdu: chosenDoc?.qualificationsUrdu || data.appointment.doctor?.qualificationsUrdu,
-        subSpecialtyUrdu: chosenDoc?.subSpecialtyUrdu || data.appointment.doctor?.subSpecialtyUrdu,
+        doctorNameUrdu: isSelfReferred
+          ? null
+          : chosenDoc?.nameUrdu || data.appointment.doctor?.nameUrdu,
+        specializationUrdu: isSelfReferred
+          ? null
+          : chosenDoc?.specializationUrdu || data.appointment.doctor?.specializationUrdu,
+        qualificationsUrdu: isSelfReferred
+          ? null
+          : chosenDoc?.qualificationsUrdu || data.appointment.doctor?.qualificationsUrdu,
+        subSpecialtyUrdu: isSelfReferred
+          ? null
+          : chosenDoc?.subSpecialtyUrdu || data.appointment.doctor?.subSpecialtyUrdu,
         appointmentDate,
         appointmentTime: data.appointment.appointmentTime || new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true }),
         appointmentType: isDiag ? "REGULAR" : appointmentType,
@@ -749,7 +739,7 @@ export default function AppointmentBookingWizard({
         reason: finalReason,
         queuePosition: data.queuePosition || 1,
       });
-      setNextServiceRecordPreview(null);
+      setNextMrPreview(null);
     } catch {
       setSubmitError("Network error while booking appointment. Please try again.");
     } finally {
@@ -767,7 +757,6 @@ export default function AppointmentBookingWizard({
     setPatientRelationType("S/O");
     setPatientGuardianName("");
     setSelectedPatientId(null);
-    setSelectedPatientMR(null);
     setMrLookupStatus(null);
     setSelectedDoctorId("");
     setDoctorFeeInput("");
@@ -779,7 +768,7 @@ export default function AppointmentBookingWizard({
     setTestFee("0");
     setSelectedLabTestIds([]);
     setSelectedImagingIds([]);
-    setNextServiceRecordPreview(null);
+    setNextMrPreview(null);
     setSuccessData(null);
     setSubmitError(null);
     setFieldErrors({});
@@ -869,7 +858,7 @@ export default function AppointmentBookingWizard({
   // MAIN PATIENT BOOKING & REGISTRATION FORM
   // --------------------------------------------------------------------------
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
         <div>
@@ -927,282 +916,46 @@ export default function AppointmentBookingWizard({
       )}
 
       {/* Booking Form */}
-      <form onSubmit={handleBookAppointment} className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-6">
-        {/* Section 1: Basic Patient Details & Primary MR Number */}
-        <div className="space-y-4">
+      <form onSubmit={handleBookAppointment} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+        {/* ========== 1. Booking Type ========== */}
+        <div className="space-y-3">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">1</span>
-              Patient Identification (MR Number)
-            </h2>
-            {selectedPatientId && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                <Check className="w-3 h-3" /> Registered Patient ({selectedPatientMR})
-                <button
-                  type="button"
-                  onClick={handleClearSelectedPatient}
-                  className="ml-1 text-slate-400 hover:text-rose-600 font-bold cursor-pointer"
-                  title="Clear selection"
-                >
-                  ×
-                </button>
-              </span>
-            )}
-          </div>
-
-          {/* Primary Patient MR Number input with live lookup & auto-suggest */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <Hash className="w-3.5 h-3.5 text-teal-600" />
-                <span>Patient MR Number (Medical Record #)</span>
-              </label>
-              <button
-                type="button"
-                onClick={handleSuggestMR}
-                disabled={suggestingMR}
-                className="text-[11px] font-semibold text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-md border border-teal-200 transition cursor-pointer disabled:opacity-50"
-                title={`Preview the next ${serviceRecordShortLabel} service record number for this category`}
-              >
-                {suggestingMR
-                  ? "Generating..."
-                  : `+ Next Available ${serviceRecordShortLabel}`}
-              </button>
-            </div>
-            {nextServiceRecordPreview && (
-              <p className="text-[11px] font-semibold text-teal-800 bg-teal-50/80 border border-teal-100 rounded-lg px-2.5 py-1.5 font-mono">
-                Next {serviceRecordShortLabel} record (preview):{" "}
-                <span className="font-black">{nextServiceRecordPreview}</span>
-                <span className="font-sans font-medium text-teal-700">
-                  {" "}
-                  — final number is assigned on booking. Patient permanent MR stays unchanged for returning patients.
-                </span>
-              </p>
-            )}
-
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  placeholder="e.g. MR-2026-0001 or type existing MR #"
-                  value={patientMR}
-                  onChange={(e) => {
-                    const val = e.target.value.toUpperCase();
-                    setPatientMR(val);
-                    if (selectedPatientId) setSelectedPatientId(null);
-                    setMrLookupStatus(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleLookupMR();
-                    }
-                  }}
-                  className="w-full text-sm font-mono font-bold uppercase pl-3 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleLookupMR()}
-                disabled={isLookingUpMR || !patientMR.trim()}
-                className="px-3.5 py-2 text-xs font-bold rounded-lg bg-teal-600 hover:bg-teal-700 text-white transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs shrink-0"
-              >
-                {isLookingUpMR ? (
-                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <Search className="w-3.5 h-3.5" />
-                )}
-                <span>Lookup MR</span>
-              </button>
-            </div>
-
-            {/* MR Lookup Feedback */}
-            {mrLookupStatus && (
-              <div className={`text-xs p-2 rounded-lg flex items-center gap-2 ${mrLookupStatus.found
-                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                : "bg-amber-50 text-amber-800 border border-amber-200"
-                }`}>
-                {mrLookupStatus.found ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                )}
-                <span className="font-medium">{mrLookupStatus.message}</span>
-              </div>
-            )}
-            <p className="text-[11px] text-slate-500">
-              Optional for walk-ins — leave blank to auto-assign a new MR on booking, or use Lookup / Next Available MR.
-              The same MR stays consistent across OPD, Ultrasound, X-Ray, Lab, Inpatient, and Billing.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Patient Name */}
-            <div className="min-w-0">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Patient Name <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Muhammad Ali"
-                  value={patientName}
-                  onChange={(e) => {
-                    setPatientName(e.target.value);
-                    clearFieldError("patientName");
-                    if (selectedPatientId) setSelectedPatientId(null);
-                  }}
-                  className={`w-full text-sm font-medium pl-9 pr-3 py-2.5 border rounded-lg focus:outline-none focus:ring-2 bg-white ${inputErrorClass("patientName")}`}
-                />
-              </div>
-              <FieldError name="patientName" errors={fieldErrors} />
-            </div>
-
-            {/* Phone Number */}
-            <div className="min-w-0">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Phone Number <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="tel"
-                  required
-                  placeholder="e.g. 03001234567"
-                  value={patientPhone}
-                  onChange={(e) => {
-                    setPatientPhone(e.target.value);
-                    clearFieldError("patientPhone");
-                  }}
-                  className={`w-full text-sm font-medium pl-9 pr-3 py-2.5 border rounded-lg focus:outline-none focus:ring-2 bg-white ${inputErrorClass("patientPhone")}`}
-                />
-              </div>
-              <FieldError name="patientPhone" errors={fieldErrors} />
-              <p className="text-[11px] text-slate-400 mt-1">Format: 03XXXXXXXXX or +923XXXXXXXXX</p>
-            </div>
-          </div>
-
-          {/* Patient Demographics: Age & Gender */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 relative z-0">
-            {/* Age */}
-            <div className="min-w-0">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Patient Age
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="e.g. 25"
-                  value={patientAge}
-                  onChange={(e) => setPatientAge(e.target.value)}
-                  className="w-full text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white pr-14"
-                />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-medium pointer-events-none">
-                  Years
-                </span>
-              </div>
-            </div>
-
-            {/* Gender */}
-            <div className="min-w-0">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Gender
-              </label>
-              <select
-                value={patientGender}
-                onChange={(e) => setPatientGender(e.target.value as "MALE" | "FEMALE" | "OTHER")}
-                className="w-full text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
-              >
-                <option value="MALE">Male</option>
-                <option value="FEMALE">Female</option>
-                <option value="OTHER">Other</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Patient Demographics: S/o D/o W/o (Guardian) & Address */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* S/o D/o W/o Guardian Name */}
-            <div className="min-w-0">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                S/o D/o W/o (Relation & Relative Name)
-              </label>
-              <div className="flex gap-2 min-w-0">
-                <select
-                  value={patientRelationType}
-                  onChange={(e) => setPatientRelationType(e.target.value)}
-                  className="w-24 text-sm font-medium px-2 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white shrink-0"
-                >
-                  <option value="S/O">S/o</option>
-                  <option value="D/O">D/o</option>
-                  <option value="W/O">W/o</option>
-                  <option value="Guardian">Guardian</option>
-                </select>
-                <input
-                  type="text"
-                  placeholder="Father / Husband / Guardian Name"
-                  value={patientGuardianName}
-                  onChange={(e) => setPatientGuardianName(e.target.value)}
-                  className="min-w-0 flex-1 text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
-                />
-              </div>
-            </div>
-
-            {/* Address / VPO */}
-            <div className="min-w-0">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Patient Address
-              </label>
-              <input
-                type="text"
-                value={patientAddress}
-                onChange={(e) => setPatientAddress(e.target.value)}
-                className="w-full min-w-0 text-sm font-medium px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Section 2: Service Selection (OPD, Ultrasound, X-Ray, Lab Test) */}
-        <div className="space-y-3 pt-2">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">2</span>
-              Select Service Category
+              Booking Type
             </h2>
             <span className="text-xs font-bold text-teal-700">
-              {serviceCategory === "OPD"
-                ? "OPD Doctor Consultation"
-                : serviceCategory === "ULTRASOUND"
-                  ? "Ultrasound (USG)"
-                  : serviceCategory === "XRAY"
-                    ? "Digital X-Ray"
-                    : "Clinical Lab Test"}
+              {bookingMode === "OPD" ? "OPD — Doctor Consultation" : "Appointment Test"}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             {[
-              { id: "OPD", label: "OPD", sub: "Doctor Consultation", icon: Stethoscope },
-              { id: "ULTRASOUND", label: "Ultrasound", sub: "Sonography / USG", icon: Activity },
-              { id: "XRAY", label: "X-Ray", sub: "Digital Radiology", icon: Layers },
-              { id: "LAB_TEST", label: "Lab Test", sub: "Pathology / Blood", icon: TestTube2 },
+              { id: "OPD" as const, label: "OPD", sub: "Doctor Consultation", icon: Stethoscope },
+              { id: "APPOINTMENT_TEST" as const, label: "Appointment Test", sub: "Ultrasound / X-Ray / Lab", icon: TestTube2 },
             ].map((item) => {
-              const isSelected = serviceCategory === item.id;
+              const isSelected = bookingMode === item.id;
               const Icon = item.icon;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => handleSelectServiceCategory(item.id as ServiceCategory)}
-                  className={`p-3 rounded-xl border text-left transition flex flex-col justify-between cursor-pointer ${isSelected
-                    ? "bg-teal-700 text-white border-teal-700 shadow-sm ring-2 ring-teal-500/30"
-                    : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300"
-                    }`}
+                  onClick={() => {
+                    setBookingMode(item.id);
+                    setIsSelfReferred(false);
+                    clearPatientIdentity({ wipeMr: true });
+                    if (item.id === "OPD") {
+                      handleSelectServiceCategory("OPD");
+                      setOpdPatientMode("RETURNING");
+                    } else {
+                      if (serviceCategory === "OPD") handleSelectServiceCategory("LAB_TEST");
+                    }
+                  }}
+                  className={`p-3 rounded-xl border text-left transition flex flex-col justify-between cursor-pointer ${
+                    isSelected
+                      ? "bg-teal-700 text-white border-teal-700 shadow-sm ring-2 ring-teal-500/30"
+                      : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300"
+                  }`}
                 >
                   <div className="flex items-center justify-between">
                     <Icon className={`w-4 h-4 ${isSelected ? "text-teal-200" : "text-slate-400"}`} />
@@ -1220,207 +973,415 @@ export default function AppointmentBookingWizard({
           </div>
         </div>
 
-        {/* ========================================================================= */}
-        {/* CONDITIONAL SECTION: IF OPD IS SELECTED */}
-        {/* ========================================================================= */}
-        {serviceCategory === "OPD" && (
+        {/* ========== OPD flow ========== */}
+        {bookingMode === "OPD" && (
           <>
-            {/* Section 3: Doctor Selection & 3-Tier Fee Schedule */}
-            <div className="space-y-4 pt-2">
+            {/* 2. Doctor & Patient Identification */}
+            <div className="space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">3</span>
-                  Select Doctor
+                  <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">2</span>
+                  Doctor &amp; Patient Identification
                 </h2>
-                {selectedDoctor && (
-                  <span className="text-xs font-bold text-emerald-700">
-                    Active Fee: PKR {Number(doctorFeeInput !== "" ? doctorFeeInput : doctorFees.active).toLocaleString()}
-                  </span>
-                )}
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Attending Physician <span className="text-rose-500">*</span>
-                  </label>
-                  {allDoctors.length > 0 && (
-                    <span className="text-[11px] text-teal-700 font-semibold bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                      {allDoctors.length} {allDoctors.length === 1 ? "doctor" : "doctors"} available
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <select
-                    required
-                    value={selectedDoctorId}
-                    onChange={(e) => {
-                      setSelectedDoctorId(e.target.value);
-                      clearFieldError("doctorId");
-                    }}
-                    disabled={isLoadingDepts && allDoctors.length === 0}
-                    className={`w-full text-sm font-medium pl-9 pr-3 py-2.5 border rounded-lg focus:outline-none focus:ring-2 bg-white disabled:bg-slate-50 ${inputErrorClass("doctorId")}`}
-                  >
-                    <option value="">
-                      {isLoadingDepts && allDoctors.length === 0
-                        ? "-- Loading Doctors... --"
-                        : allDoctors.length === 0
-                          ? "-- No Doctors Available --"
-                          : "-- Choose Doctor --"}
-                    </option>
-                    {allDoctors.map((doc) => (
-                      <option key={doc.id} value={doc.id}>
-                        Dr. {doc.firstName} {doc.lastName} — {doc.specialization} {doc.roomNumber ? `(Room: ${doc.roomNumber})` : (doc.departmentName ? `(${doc.departmentName})` : "")} • Reg: PKR {Number(doc.regularFee ?? doc.consultationFee).toLocaleString()}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <FieldError name="doctorId" errors={fieldErrors} />
-                {allDoctors.length === 0 && !isLoadingDepts && (
-                  <div className="mt-2 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between text-xs text-amber-800">
-                    <span>No active doctors loaded. Please check doctor records or click retry.</span>
+              {/* New / Returning segmented control */}
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpdPatientMode("RETURNING");
+                    clearPatientIdentity({ wipeMr: true });
+                  }}
+                  className={`py-2.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                    opdPatientMode === "RETURNING"
+                      ? "bg-teal-700 text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Returning Patient
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpdPatientMode("NEW");
+                    clearPatientIdentity({ wipeMr: true });
+                  }}
+                  className={`py-2.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                    opdPatientMode === "NEW"
+                      ? "bg-teal-700 text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  New Patient
+                </button>
+              </div>
+
+              {opdPatientMode === "RETURNING" ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-[1.3fr_1fr_auto] gap-2">
+                    <div className="relative min-w-0">
+                      <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                      <select
+                        required
+                        value={selectedDoctorId}
+                        onChange={(e) => {
+                          setSelectedDoctorId(e.target.value);
+                          clearFieldError("doctorId");
+                          clearPatientIdentity();
+                        }}
+                        disabled={isLoadingDepts && allDoctors.length === 0}
+                        className={`w-full text-sm font-semibold pl-9 pr-3 py-2.5 border rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:bg-slate-50 ${inputErrorClass("doctorId")}`}
+                      >
+                        <option value="">
+                          {isLoadingDepts && allDoctors.length === 0
+                            ? "Loading doctors..."
+                            : allDoctors.length === 0
+                              ? "No doctors available"
+                              : "Select doctor"}
+                        </option>
+                        {allDoctors.map((doc) => (
+                          <option key={doc.id} value={doc.id}>
+                            Dr. {doc.firstName} {doc.lastName}
+                            {doc.specialization ? ` — ${doc.specialization}` : ""}
+                            {doc.roomNumber ? ` (Rm ${doc.roomNumber})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="MR e.g. 000001/026"
+                      value={patientMR}
+                      onChange={(e) => {
+                        const val = e.target.value.trim();
+                        setPatientMR(val);
+                        setSelectedPatientId(null);
+                        setPatientName("");
+                        setPatientPhone("");
+                        setPatientAge("");
+                        setPatientGender("MALE");
+                        setPatientAddress("");
+                        setPatientRelationType("S/O");
+                        setPatientGuardianName("");
+                        setMrLookupStatus(null);
+                        clearFieldError("patientMR");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleDoctorMrLookup();
+                        }
+                      }}
+                      className={`w-full text-sm font-mono font-bold px-3 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white ${inputErrorClass("patientMR")}`}
+                    />
                     <button
                       type="button"
-                      onClick={() => fetchDoctorsAndDepts()}
-                      className="px-2.5 py-1 bg-amber-600 text-white rounded font-medium hover:bg-amber-700 text-xs inline-flex items-center gap-1"
+                      onClick={() => void handleDoctorMrLookup()}
+                      disabled={isLookingUpMR || !patientMR.trim() || !selectedDoctorId}
+                      className="px-3.5 py-2.5 text-xs font-bold rounded-lg bg-teal-600 hover:bg-teal-700 text-white transition flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <RefreshCw className="w-3 h-3" /> Retry
+                      {isLookingUpMR ? (
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
+                      Lookup
                     </button>
                   </div>
-                )}
-              </div>
-
-              {/* Selected Doctor Summary Card with 3 Fee Tiers */}
-              {selectedDoctor && (
-                <div className="bg-teal-50 border border-teal-200 rounded-xl p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-teal-900">
-                    <div>
-                      <p className="font-extrabold text-sm text-teal-950">
-                        Dr. {selectedDoctor.firstName} {selectedDoctor.lastName}
-                      </p>
-                      <p className="text-teal-800 font-medium">
-                        {selectedDoctor.specialization} {selectedDoctor.departmentName ? `• ${selectedDoctor.departmentName}` : ""}
-                      </p>
-                      {selectedDoctor.roomNumber ? (
-                        <p className="text-teal-700 mt-0.5 font-bold">📍 Room: {selectedDoctor.roomNumber}</p>
+                  <FieldError name="doctorId" errors={fieldErrors} />
+                  <FieldError name="patientMR" errors={fieldErrors} />
+                  {mrLookupStatus && (
+                    <div
+                      className={`text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-2 ${
+                        mrLookupStatus.found
+                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      {mrLookupStatus.found ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       ) : (
-                        <p className="text-slate-400 mt-0.5 text-[11px]">No room assigned</p>
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      )}
+                      <span className="font-medium">{mrLookupStatus.message}</span>
+                      {selectedPatientId && (
+                        <button
+                          type="button"
+                          onClick={handleClearSelectedPatient}
+                          className="ml-auto text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
                       )}
                     </div>
-                    <div className="text-right">
-                      <span className="text-[10px] font-bold uppercase text-teal-700 block">Current Visit Fee</span>
-                      <span className="text-lg font-black text-emerald-800">
-                        PKR {Number(doctorFeeInput !== "" ? doctorFeeInput : doctorFees.active).toLocaleString()}
-                      </span>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <select
+                      required
+                      value={selectedDoctorId}
+                      onChange={(e) => {
+                        setSelectedDoctorId(e.target.value);
+                        clearFieldError("doctorId");
+                        clearPatientIdentity({ wipeMr: true });
+                      }}
+                      disabled={isLoadingDepts && allDoctors.length === 0}
+                      className={`w-full text-sm font-semibold pl-9 pr-3 py-2.5 border rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:bg-slate-50 ${inputErrorClass("doctorId")}`}
+                    >
+                      <option value="">
+                        {isLoadingDepts && allDoctors.length === 0
+                          ? "Loading doctors..."
+                          : allDoctors.length === 0
+                            ? "No doctors available"
+                            : "Select doctor"}
+                      </option>
+                      {allDoctors.map((doc) => (
+                        <option key={doc.id} value={doc.id}>
+                          Dr. {doc.firstName} {doc.lastName}
+                          {doc.specialization ? ` — ${doc.specialization}` : ""}
+                          {doc.roomNumber ? ` (Rm ${doc.roomNumber})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <FieldError name="doctorId" errors={fieldErrors} />
+                  <p className="text-[11px] font-medium text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-2.5 py-1.5">
+                    {nextMrPreview ? (
+                      <>
+                        MR will be generated automatically on booking
+                        <span className="font-mono font-bold"> ({nextMrPreview})</span>
+                      </>
+                    ) : (
+                      "MR will be generated automatically for the selected doctor on booking."
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {allDoctors.length === 0 && !isLoadingDepts && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between text-xs text-amber-800">
+                  <span>No active doctors loaded.</span>
+                  <button
+                    type="button"
+                    onClick={() => fetchDoctorsAndDepts()}
+                    className="px-2.5 py-1 bg-amber-600 text-white rounded font-medium hover:bg-amber-700 text-xs inline-flex items-center gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Retry
+                  </button>
+                </div>
+              )}
+
+              {/* Patient details: always for new; only after lookup for returning */}
+              {(opdPatientMode === "NEW" || selectedPatientId) && (
+                <div className="space-y-3 pt-1 border-t border-slate-100">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Patient Name <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                        <input
+                          type="text"
+                          required
+                          readOnly={patientFieldsLocked}
+                          placeholder="e.g. Muhammad Ali"
+                          value={patientName}
+                          onChange={(e) => {
+                            setPatientName(e.target.value);
+                            clearFieldError("patientName");
+                          }}
+                          className={`w-full text-sm font-medium pl-9 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                            patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                          } ${inputErrorClass("patientName")}`}
+                        />
+                      </div>
+                      <FieldError name="patientName" errors={fieldErrors} />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Phone Number <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                        <input
+                          type="tel"
+                          required
+                          readOnly={patientFieldsLocked}
+                          placeholder="e.g. 03001234567"
+                          value={patientPhone}
+                          onChange={(e) => {
+                            setPatientPhone(e.target.value);
+                            clearFieldError("patientPhone");
+                          }}
+                          className={`w-full text-sm font-medium pl-9 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                            patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                          } ${inputErrorClass("patientPhone")}`}
+                        />
+                      </div>
+                      <FieldError name="patientPhone" errors={fieldErrors} />
                     </div>
                   </div>
 
-                  {/* 3 Fee Tiers breakdown */}
-                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-teal-200/60 text-center">
-                    <div className={`p-2 rounded-lg border text-xs ${appointmentType === "REGULAR" ? "bg-white border-teal-600 shadow-xs ring-1 ring-teal-500" : "bg-teal-50/60 border-teal-200 text-teal-800"}`}>
-                      <span className="text-[10px] font-bold uppercase tracking-wider block text-slate-600">The Regular Fee</span>
-                      <span className="font-bold text-slate-900 text-xs">PKR {Number(doctorFees.regular).toLocaleString()}</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Age</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        readOnly={patientFieldsLocked}
+                        placeholder="Years"
+                        value={patientAge}
+                        onChange={(e) => setPatientAge(e.target.value)}
+                        className={`w-full text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg ${
+                          patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                        }`}
+                      />
                     </div>
-                    <div className={`p-2 rounded-lg border text-xs ${appointmentType === "FOLLOW_UP" ? "bg-white border-sky-600 shadow-xs ring-1 ring-sky-500" : "bg-teal-50/60 border-teal-200 text-teal-800"}`}>
-                      <span className="text-[10px] font-bold uppercase tracking-wider block text-slate-600">Follow UP Fee</span>
-                      <span className="font-bold text-slate-900 text-xs">PKR {Number(doctorFees.followUp).toLocaleString()}</span>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Gender</label>
+                      <select
+                        value={patientGender}
+                        disabled={patientFieldsLocked}
+                        onChange={(e) => setPatientGender(e.target.value as "MALE" | "FEMALE" | "OTHER")}
+                        className={`w-full text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg ${
+                          patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                        }`}
+                      >
+                        <option value="MALE">Male</option>
+                        <option value="FEMALE">Female</option>
+                        <option value="OTHER">Other</option>
+                      </select>
                     </div>
-                    <div className={`p-2 rounded-lg border text-xs ${appointmentType === "EMERGENCY" ? "bg-white border-rose-600 shadow-xs ring-1 ring-rose-500" : "bg-teal-50/60 border-teal-200 text-rose-800"}`}>
-                      <span className="text-[10px] font-bold uppercase tracking-wider block text-rose-700">Emergency Fee</span>
-                      <span className="font-bold text-rose-900 text-xs">PKR {Number(doctorFees.emergency).toLocaleString()}</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        S/o D/o W/o
+                      </label>
+                      <div className="flex gap-2 min-w-0">
+                        <select
+                          value={patientRelationType}
+                          disabled={patientFieldsLocked}
+                          onChange={(e) => setPatientRelationType(e.target.value)}
+                          className={`w-20 text-sm font-medium px-2 py-2 border border-slate-300 rounded-lg shrink-0 ${
+                            patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                          }`}
+                        >
+                          <option value="S/O">S/o</option>
+                          <option value="D/O">D/o</option>
+                          <option value="W/O">W/o</option>
+                          <option value="Guardian">Guardian</option>
+                        </select>
+                        <input
+                          type="text"
+                          readOnly={patientFieldsLocked}
+                          placeholder="Relative name"
+                          value={patientGuardianName}
+                          onChange={(e) => setPatientGuardianName(e.target.value)}
+                          className={`min-w-0 flex-1 text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg ${
+                            patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                          }`}
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Address</label>
+                      <input
+                        type="text"
+                        readOnly={patientFieldsLocked}
+                        value={patientAddress}
+                        onChange={(e) => setPatientAddress(e.target.value)}
+                        className={`w-full text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg ${
+                          patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                        }`}
+                      />
                     </div>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Section 4: Appointment Type & Schedule */}
-            <div className="space-y-4 pt-2">
+            {/* 3. Consultation Type & Fee — single selectable set */}
+            <div className="space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">4</span>
-                  Appointment Type &amp; Schedule
+                  <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">3</span>
+                  Consultation Type &amp; Fee
                 </h2>
-                <span className="text-[11px] font-semibold text-slate-500 uppercase">
-                  {appointmentType === "EMERGENCY" ? "Emergency Priority" : appointmentType === "FOLLOW_UP" ? "Follow-up Visit" : "Regular Consultation"}
-                </span>
               </div>
 
-              {/* Appointment Type Options with dynamic fees */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Appointment Type <span className="text-rose-500">*</span>
-                </label>
-                <div className="grid grid-cols-3 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAppointmentType("REGULAR");
-                      setDoctorFeeInput(String(doctorFees.regular));
-                    }}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition flex flex-col items-center justify-center gap-0.5 cursor-pointer ${appointmentType === "REGULAR"
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppointmentType("REGULAR");
+                    setDoctorFeeInput(String(doctorFees.regular));
+                  }}
+                  className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition flex flex-col items-center gap-0.5 cursor-pointer ${
+                    appointmentType === "REGULAR"
                       ? "bg-teal-600 text-white border-teal-600 shadow-sm"
                       : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                      }`}
-                  >
-                    <span>Regular</span>
-                    <span className={`text-[10px] font-semibold ${appointmentType === "REGULAR" ? "text-teal-100" : "text-slate-500"}`}>
-                      PKR {Number(doctorFees.regular).toLocaleString()}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAppointmentType("FOLLOW_UP");
-                      setDoctorFeeInput(String(doctorFees.followUp));
-                    }}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition flex flex-col items-center justify-center gap-0.5 cursor-pointer ${appointmentType === "FOLLOW_UP"
+                  }`}
+                >
+                  <span>Regular</span>
+                  <span className={`text-[10px] font-semibold ${appointmentType === "REGULAR" ? "text-teal-100" : "text-slate-500"}`}>
+                    PKR {Number(doctorFees.regular).toLocaleString()}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppointmentType("FOLLOW_UP");
+                    setDoctorFeeInput(String(doctorFees.followUp));
+                  }}
+                  className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition flex flex-col items-center gap-0.5 cursor-pointer ${
+                    appointmentType === "FOLLOW_UP"
                       ? "bg-sky-600 text-white border-sky-600 shadow-sm"
                       : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                      }`}
-                  >
-                    <span>Follow-up</span>
-                    <span className={`text-[10px] font-semibold ${appointmentType === "FOLLOW_UP" ? "text-sky-100" : "text-slate-500"}`}>
-                      PKR {Number(doctorFees.followUp).toLocaleString()}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAppointmentType("EMERGENCY");
-                      setDoctorFeeInput(String(doctorFees.emergency));
-                    }}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition flex flex-col items-center justify-center gap-0.5 cursor-pointer ${appointmentType === "EMERGENCY"
-                      ? "bg-rose-600 text-white border-rose-600 shadow-sm animate-pulse"
+                  }`}
+                >
+                  <span>Follow-up</span>
+                  <span className={`text-[10px] font-semibold ${appointmentType === "FOLLOW_UP" ? "text-sky-100" : "text-slate-500"}`}>
+                    PKR {Number(doctorFees.followUp).toLocaleString()}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppointmentType("EMERGENCY");
+                    setDoctorFeeInput(String(doctorFees.emergency));
+                  }}
+                  className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition flex flex-col items-center gap-0.5 cursor-pointer ${
+                    appointmentType === "EMERGENCY"
+                      ? "bg-rose-600 text-white border-rose-600 shadow-sm"
                       : "bg-white border-rose-200 text-rose-700 hover:bg-rose-50"
-                      }`}
-                  >
-                    <span>Emergency</span>
-                    <span className={`text-[10px] font-semibold ${appointmentType === "EMERGENCY" ? "text-rose-100" : "text-rose-600"}`}>
-                      PKR {Number(doctorFees.emergency).toLocaleString()}
-                    </span>
-                  </button>
-                </div>
+                  }`}
+                >
+                  <span>Emergency</span>
+                  <span className={`text-[10px] font-semibold ${appointmentType === "EMERGENCY" ? "text-rose-100" : "text-rose-600"}`}>
+                    PKR {Number(doctorFees.emergency).toLocaleString()}
+                  </span>
+                </button>
               </div>
 
-              {/* Editable Doctor Consultation Fee Input for Receptionist */}
-              <div className="bg-emerald-50/70 border border-emerald-300 rounded-xl p-3.5 space-y-2">
+              <div className="bg-emerald-50/70 border border-emerald-300 rounded-xl p-3 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <DollarSign className="w-4 h-4 text-emerald-600" />
-                    <span>Doctor Consultation Fee (PKR) <span className="text-rose-500">*</span></span>
+                    <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                    Consultation Fee (PKR) <span className="text-rose-500">*</span>
                   </label>
-                  <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
-                    Editable / Manual Entry
+                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-300">
+                    Editable
                   </span>
                 </div>
                 <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs font-bold text-emerald-700 pointer-events-none">
-                    PKR
-                  </span>
+                  <span className="absolute left-3 top-2 text-xs font-bold text-emerald-700 pointer-events-none">PKR</span>
                   <input
                     type="number"
                     min="0"
@@ -1431,37 +1392,40 @@ export default function AppointmentBookingWizard({
                       setDoctorFeeInput(e.target.value);
                       clearFieldError("fee");
                     }}
-                    placeholder="e.g. 1000"
                     className={`w-full text-base font-mono font-black pl-12 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 bg-white text-emerald-900 ${
                       fieldErrors.fee?.length
-                        ? "border-rose-400 focus:ring-rose-500 focus:border-rose-500"
-                        : "border-emerald-300 focus:ring-emerald-500 focus:border-emerald-500"
+                        ? "border-rose-400 focus:ring-rose-500"
+                        : "border-emerald-300 focus:ring-emerald-500"
                     }`}
                   />
                 </div>
                 <FieldError name="fee" errors={fieldErrors} />
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>Standard tier fee: PKR {Number(doctorFees.active).toLocaleString()} ({appointmentType.toLowerCase()})</span>
-                  {doctorFeeInput !== String(doctorFees.active) && (
-                    <button
-                      type="button"
-                      onClick={() => setDoctorFeeInput(String(doctorFees.active))}
-                      className="text-teal-700 font-semibold hover:underline cursor-pointer"
-                    >
-                      Reset to standard (PKR {Number(doctorFees.active).toLocaleString()})
-                    </button>
-                  )}
-                </div>
+                {doctorFeeInput !== String(doctorFees.active) && (
+                  <button
+                    type="button"
+                    onClick={() => setDoctorFeeInput(String(doctorFees.active))}
+                    className="text-[11px] text-teal-700 font-semibold hover:underline cursor-pointer"
+                  >
+                    Reset to standard (PKR {Number(doctorFees.active).toLocaleString()})
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 4. Schedule & Booking */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">4</span>
+                  Schedule &amp; Booking
+                </h2>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Date Picker */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Appointment Date
-                  </label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Appointment Date</label>
                   <div className="relative">
-                    <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                     <input
                       type="date"
                       value={appointmentDate}
@@ -1480,10 +1444,11 @@ export default function AppointmentBookingWizard({
                         setAppointmentDate(todayStr);
                         clearFieldError("appointmentDate");
                       }}
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition ${appointmentDate === todayStr
-                        ? "bg-teal-600 text-white border-teal-600"
-                        : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
-                        }`}
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition ${
+                        appointmentDate === todayStr
+                          ? "bg-teal-600 text-white border-teal-600"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      }`}
                     >
                       Today
                     </button>
@@ -1493,127 +1458,396 @@ export default function AppointmentBookingWizard({
                         setAppointmentDate(tomorrowStr);
                         clearFieldError("appointmentDate");
                       }}
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition ${appointmentDate === tomorrowStr
-                        ? "bg-teal-600 text-white border-teal-600"
-                        : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
-                        }`}
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border transition ${
+                        appointmentDate === tomorrowStr
+                          ? "bg-teal-600 text-white border-teal-600"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      }`}
                     >
                       Tomorrow
                     </button>
                   </div>
                 </div>
-
-                {/* Appointment Time (Automatic) */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Appointment Time
-                    </label>
+                    <label className="text-xs font-semibold text-slate-700">Appointment Time</label>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
-                      Auto-Recorded
+                      Auto
                     </span>
                   </div>
                   <div className="relative">
-                    <Clock className="w-4 h-4 text-teal-600 absolute left-3 top-3" />
-                    <div className="w-full text-sm font-medium pl-9 pr-3 py-2 border border-slate-200 rounded-lg bg-slate-50 text-slate-700 flex items-center justify-between">
-                      <span>Current Booking Time</span>
-                      <span className="text-xs text-slate-400 font-normal">Auto-set</span>
+                    <Clock className="w-4 h-4 text-teal-600 absolute left-3 top-2.5" />
+                    <div className="w-full text-sm font-medium pl-9 pr-3 py-2 border border-slate-200 rounded-lg bg-slate-50 text-slate-700">
+                      Current booking time
                     </div>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    Token # and exact timestamp are assigned automatically upon booking.
-                  </p>
                 </div>
               </div>
 
-              {/* Simple Notes / Presenting Complaint (Optional) */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Presenting Complaint / Reason <span className="text-slate-400 font-normal">(Optional)</span>
+                  Presenting Complaint <span className="text-slate-400 font-normal">(Optional)</span>
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Routine checkup, Fever, Chest discomfort, Follow-up"
+                  placeholder="e.g. Routine checkup, Fever, Follow-up"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="w-full text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
+                  className="w-full text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
                 />
               </div>
             </div>
           </>
         )}
 
-        {/* ========================================================================= */}
-        {/* CONDITIONAL SECTION: IF ULTRASOUND, X-RAY, OR LAB TEST IS SELECTED */}
-        {/* ========================================================================= */}
-        {serviceCategory !== "OPD" && (
-          <div className="space-y-4 pt-2">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">3</span>
-                {serviceCategory === "ULTRASOUND"
-                  ? "Ultrasound Test & Fee Details"
-                  : serviceCategory === "XRAY"
-                    ? "X-Ray Investigation & Fee Details"
-                    : "Laboratory Test & Fee Details"}
-              </h2>
-              <span className="text-xs font-bold text-emerald-700 font-mono">
-                Total Fee: PKR {Number(testFee || 0).toLocaleString()}
-              </span>
+        {/* ========== Appointment Test flow ========== */}
+        {bookingMode === "APPOINTMENT_TEST" && (
+          <>
+            {/* 2. Patient Identification & Referral */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">2</span>
+                  Patient Identification &amp; Referral
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSelfReferred(false);
+                    clearPatientIdentity({ wipeMr: true });
+                  }}
+                  className={`py-2.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                    !isSelfReferred
+                      ? "bg-teal-700 text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Doctor Referred
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSelfReferred(true);
+                    clearPatientIdentity({ wipeMr: true });
+                    setSelectedDoctorId("");
+                  }}
+                  className={`py-2.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                    isSelfReferred
+                      ? "bg-amber-600 text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Self (no MR)
+                </button>
+              </div>
+
+              {isSelfReferred ? (
+                <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                  Enter patient details manually. Receipt shows SELF; no MR is generated.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-[1.2fr_1fr_auto] gap-2">
+                    <div className="relative">
+                      <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                      <select
+                        value={selectedDoctorId}
+                        onChange={(e) => {
+                          setSelectedDoctorId(e.target.value);
+                          clearFieldError("doctorId");
+                          clearPatientIdentity();
+                        }}
+                        className={`w-full text-sm font-semibold pl-9 pr-3 py-2.5 border rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 ${inputErrorClass("doctorId")}`}
+                      >
+                        <option value="">
+                          {isLoadingDepts ? "Loading doctors..." : "Select doctor"}
+                        </option>
+                        {allDoctors.map((doc) => (
+                          <option key={doc.id} value={doc.id}>
+                            Dr. {doc.firstName} {doc.lastName}
+                            {doc.specialization ? ` — ${doc.specialization}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="MR e.g. 000001/026"
+                      value={patientMR}
+                      onChange={(e) => {
+                        const val = e.target.value.trim();
+                        setPatientMR(val);
+                        setSelectedPatientId(null);
+                        setPatientName("");
+                        setPatientPhone("");
+                        setPatientAge("");
+                        setPatientGender("MALE");
+                        setPatientAddress("");
+                        setPatientRelationType("S/O");
+                        setPatientGuardianName("");
+                        setMrLookupStatus(null);
+                        clearFieldError("patientMR");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleDoctorMrLookup();
+                        }
+                      }}
+                      className={`w-full text-sm font-mono font-bold px-3 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white ${inputErrorClass("patientMR")}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleDoctorMrLookup()}
+                      disabled={isLookingUpMR || !patientMR.trim() || !selectedDoctorId}
+                      className="px-3.5 py-2.5 text-xs font-bold rounded-lg bg-teal-600 hover:bg-teal-700 text-white transition flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isLookingUpMR ? (
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
+                      Lookup
+                    </button>
+                  </div>
+                  <FieldError name="doctorId" errors={fieldErrors} />
+                  <FieldError name="patientMR" errors={fieldErrors} />
+                  {mrLookupStatus && (
+                    <div
+                      className={`text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-2 ${
+                        mrLookupStatus.found
+                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      {mrLookupStatus.found ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      )}
+                      <span className="font-medium">{mrLookupStatus.message}</span>
+                      {selectedPatientId && (
+                        <button
+                          type="button"
+                          onClick={handleClearSelectedPatient}
+                          className="ml-auto text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(isSelfReferred || selectedPatientId) && (
+              <div className="space-y-3 pt-1 border-t border-slate-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Patient Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      required
+                      readOnly={patientFieldsLocked}
+                      placeholder="e.g. Muhammad Ali"
+                      value={patientName}
+                      onChange={(e) => {
+                        setPatientName(e.target.value);
+                        clearFieldError("patientName");
+                      }}
+                      className={`w-full text-sm font-medium pl-9 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                        patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                      } ${inputErrorClass("patientName")}`}
+                    />
+                  </div>
+                  <FieldError name="patientName" errors={fieldErrors} />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Phone Number <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="tel"
+                      required
+                      readOnly={patientFieldsLocked}
+                      placeholder="e.g. 03001234567"
+                      value={patientPhone}
+                      onChange={(e) => {
+                        setPatientPhone(e.target.value);
+                        clearFieldError("patientPhone");
+                      }}
+                      className={`w-full text-sm font-medium pl-9 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 ${
+                        patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                      } ${inputErrorClass("patientPhone")}`}
+                    />
+                  </div>
+                  <FieldError name="patientPhone" errors={fieldErrors} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Age</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    readOnly={patientFieldsLocked}
+                    placeholder="Years"
+                    value={patientAge}
+                    onChange={(e) => setPatientAge(e.target.value)}
+                    className={`w-full text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg ${
+                      patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                    }`}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Gender</label>
+                  <select
+                    value={patientGender}
+                    disabled={patientFieldsLocked}
+                    onChange={(e) => setPatientGender(e.target.value as "MALE" | "FEMALE" | "OTHER")}
+                    className={`w-full text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg ${
+                      patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                    }`}
+                  >
+                    <option value="MALE">Male</option>
+                    <option value="FEMALE">Female</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    S/o D/o W/o
+                  </label>
+                  <div className="flex gap-2 min-w-0">
+                    <select
+                      value={patientRelationType}
+                      disabled={patientFieldsLocked}
+                      onChange={(e) => setPatientRelationType(e.target.value)}
+                      className={`w-20 text-sm font-medium px-2 py-2 border border-slate-300 rounded-lg shrink-0 ${
+                        patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                      }`}
+                    >
+                      <option value="S/O">S/o</option>
+                      <option value="D/O">D/o</option>
+                      <option value="W/O">W/o</option>
+                      <option value="Guardian">Guardian</option>
+                    </select>
+                    <input
+                      type="text"
+                      readOnly={patientFieldsLocked}
+                      placeholder="Relative name"
+                      value={patientGuardianName}
+                      onChange={(e) => setPatientGuardianName(e.target.value)}
+                      className={`min-w-0 flex-1 text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg ${
+                        patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                      }`}
+                    />
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Address</label>
+                  <input
+                    type="text"
+                    readOnly={patientFieldsLocked}
+                    value={patientAddress}
+                    onChange={(e) => setPatientAddress(e.target.value)}
+                    className={`w-full text-sm font-medium px-3 py-2 border border-slate-300 rounded-lg ${
+                      patientFieldsLocked ? "bg-slate-100 cursor-not-allowed" : "bg-white"
+                    }`}
+                  />
+                </div>
+              </div>
+              </div>
+              )}
             </div>
 
-            {/* Lab / Ultrasound / X-Ray: searchable multi-select + Add New */}
-            {serviceCategory === "LAB_TEST" ? (
-              <div>
-                <LabTestMultiSelect
-                  catalog={labTestCatalog}
-                  selectedIds={selectedLabTestIds}
-                  onChange={handleLabTestsChange}
-                  onCatalogChange={handleLabCatalogChange}
-                  loading={labCatalogLoading}
-                  error={Boolean(fieldErrors.testName?.length)}
-                />
-                <FieldError name="testName" errors={fieldErrors} />
-                <p className="mt-2 text-sm font-semibold text-emerald-800">
-                  Total Laboratory Fee:{" "}
-                  <span className="font-mono font-black">
-                    PKR{" "}
-                    {sumFeesForLabTests(
-                      labTestCatalog,
-                      selectedLabTestIds
-                    ).toLocaleString()}
-                  </span>
-                </p>
+            {/* 3. Investigation Category */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">3</span>
+                  Investigation Category
+                </h2>
               </div>
-            ) : (
-              <div>
-                <ImagingTestMultiSelect
-                  category={serviceCategory === "XRAY" ? "XRAY" : "ULTRASOUND"}
-                  catalog={imagingCatalog}
-                  selectedIds={selectedImagingIds}
-                  onChange={handleImagingTestsChange}
-                  onCatalogChange={handleImagingCatalogChange}
-                  loading={imagingCatalogLoading}
-                  error={Boolean(fieldErrors.testName?.length)}
-                />
-                <FieldError name="testName" errors={fieldErrors} />
-                <p className="mt-2 text-sm font-semibold text-emerald-800">
-                  Total{" "}
-                  {serviceCategory === "XRAY" ? "X-Ray" : "Ultrasound"} Fee:{" "}
-                  <span className="font-mono font-black">
-                    PKR{" "}
-                    {sumFeesForImagingTests(
-                      imagingCatalog,
-                      selectedImagingIds
-                    ).toLocaleString()}
-                  </span>
-                </p>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: "ULTRASOUND", label: "Ultrasound", icon: Activity },
+                  { id: "XRAY", label: "X-Ray", icon: Layers },
+                  { id: "LAB_TEST", label: "Lab Test", icon: TestTube2 },
+                ].map((item) => {
+                  const isSelected = serviceCategory === item.id;
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectServiceCategory(item.id as ServiceCategory)}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                        isSelected
+                          ? "bg-teal-50 border-teal-500 text-teal-900 ring-1 ring-teal-400"
+                          : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 text-teal-600 mb-1" />
+                      <span className="font-bold text-xs block">{item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
 
-            {/* Fee Input & Attending Doctor Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-              {/* Fee Input (Editable) */}
+            {/* 4. Investigation & Fee Details */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-xs font-bold">4</span>
+                  Investigation &amp; Fee Details
+                </h2>
+                <span className="text-xs font-bold text-emerald-700 font-mono">
+                  Total Fee: PKR {Number(testFee || 0).toLocaleString()}
+                </span>
+              </div>
+
+              {serviceCategory === "LAB_TEST" ? (
+                <div>
+                  <LabTestMultiSelect
+                    catalog={labTestCatalog}
+                    selectedIds={selectedLabTestIds}
+                    onChange={handleLabTestsChange}
+                    onCatalogChange={handleLabCatalogChange}
+                    loading={labCatalogLoading}
+                    error={Boolean(fieldErrors.testName?.length)}
+                  />
+                  <FieldError name="testName" errors={fieldErrors} />
+                </div>
+              ) : (
+                <div>
+                  <ImagingTestMultiSelect
+                    category={serviceCategory === "XRAY" ? "XRAY" : "ULTRASOUND"}
+                    catalog={imagingCatalog}
+                    selectedIds={selectedImagingIds}
+                    onChange={handleImagingTestsChange}
+                    onCatalogChange={handleImagingCatalogChange}
+                    loading={imagingCatalogLoading}
+                    error={Boolean(fieldErrors.testName?.length)}
+                  />
+                  <FieldError name="testName" errors={fieldErrors} />
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Investigation Fee (PKR) <span className="text-rose-500">*</span>
@@ -1626,72 +1860,45 @@ export default function AppointmentBookingWizard({
                     step="50"
                     required
                     value={testFee}
-                    onChange={(e) => setTestFee(e.target.value)}
-                    className="w-full text-base font-mono font-black pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white text-emerald-800"
+                    onChange={(e) => {
+                      setTestFee(e.target.value);
+                      clearFieldError("fee");
+                    }}
+                    className={`w-full text-base font-mono font-black pl-9 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-2 bg-white text-emerald-800 ${
+                      fieldErrors.fee?.length
+                        ? "border-rose-400 focus:ring-rose-500"
+                        : "border-slate-300 focus:ring-teal-500"
+                    }`}
                   />
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Standard hospital fee is auto-filled. You can edit or discount as needed.
-                </p>
+                <FieldError name="fee" errors={fieldErrors} />
               </div>
 
-              {/* Referring / Reporting Doctor Selection */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Reporting / Referring Doctor
-                </label>
-                <div className="relative">
-                  <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <select
-                    value={selectedDoctorId}
-                    onChange={(e) => setSelectedDoctorId(e.target.value)}
-                    className="w-full text-sm font-medium pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
-                  >
-                    <option value="">-- On-Duty Specialist / Hospital Default --</option>
-                    {allDoctors.map((doc) => (
-                      <option key={doc.id} value={doc.id}>
-                        Dr. {doc.firstName} {doc.lastName} ({doc.specialization})
-                      </option>
-                    ))}
-                  </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Date of Investigation</label>
+                  <div className="relative">
+                    <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <input
+                      type="date"
+                      value={appointmentDate}
+                      onChange={(e) => setAppointmentDate(e.target.value)}
+                      className="w-full text-sm font-medium pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                    />
+                  </div>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Doctor on slip (defaults to on-duty specialist if unselected).
-                </p>
-              </div>
-            </div>
-
-            {/* Date & Time Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Date of Investigation
-                </label>
-                <div className="relative">
-                  <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <input
-                    type="date"
-                    value={appointmentDate}
-                    onChange={(e) => setAppointmentDate(e.target.value)}
-                    className="w-full text-sm font-medium pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Investigation Time
-                </label>
-                <div className="relative">
-                  <Clock className="w-4 h-4 text-teal-600 absolute left-3 top-3" />
-                  <div className="w-full text-sm font-medium pl-9 pr-3 py-2 border border-slate-200 rounded-lg bg-slate-50 text-slate-700 flex items-center justify-between">
-                    <span>Immediate / Walk-in</span>
-                    <span className="text-xs text-slate-400 font-normal">Auto-timestamped</span>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Investigation Time</label>
+                  <div className="relative">
+                    <Clock className="w-4 h-4 text-teal-600 absolute left-3 top-3" />
+                    <div className="w-full text-sm font-medium pl-9 pr-3 py-2 border border-slate-200 rounded-lg bg-slate-50 text-slate-700">
+                      Immediate / Walk-in
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* Action Buttons */}
@@ -1705,8 +1912,13 @@ export default function AppointmentBookingWizard({
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || bookingBlockedForLookup || (bookingMode === "OPD" && !selectedDoctorId)}
             className="px-6 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm shadow-sm transition flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+            title={
+              bookingBlockedForLookup
+                ? "Complete doctor + MR lookup before booking"
+                : undefined
+            }
           >
             {isSubmitting ? (
               <>
@@ -1717,15 +1929,22 @@ export default function AppointmentBookingWizard({
               <>
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
-                  {serviceCategory === "OPD"
+                  {bookingMode === "OPD"
                     ? "Book Appointment & Issue Token"
-                    : `Issue ${serviceCategory === "ULTRASOUND" ? "Ultrasound" : serviceCategory === "XRAY" ? "X-Ray" : "Lab Test"} Token & Slip`}
+                    : `Issue ${
+                        serviceCategory === "ULTRASOUND"
+                          ? "Ultrasound"
+                          : serviceCategory === "XRAY"
+                            ? "X-Ray"
+                            : "Lab Test"
+                      } Token & Slip`}
                 </span>
               </>
             )}
           </button>
         </div>
       </form>
+
     </div>
   );
 }

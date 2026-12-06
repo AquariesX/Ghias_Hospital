@@ -68,8 +68,13 @@ export async function generateNextMRNumber(): Promise<string> {
   let nextNum = maxNum + 1;
   let candidate = `MR-${String(nextNum).padStart(6, "0")}`;
 
-  // Ensure collision-free
-  while (await prisma.patient.findUnique({ where: { mrNumber: candidate } })) {
+  // Legacy helper only — prefer allocateNextDoctorMrNumber for new OPD registrations.
+  while (
+    await prisma.patient.findFirst({
+      where: { mrNumber: candidate },
+      select: { id: true },
+    })
+  ) {
     nextNum++;
     candidate = `MR-${String(nextNum).padStart(6, "0")}`;
   }

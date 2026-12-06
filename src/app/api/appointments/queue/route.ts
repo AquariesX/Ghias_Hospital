@@ -24,16 +24,24 @@ export async function GET(request: NextRequest) {
       doctorId = user.doctorProfile.id;
     }
 
-    // Determine target date
-    let targetDate = new Date();
+    // Determine target date (Asia/Karachi calendar day as UTC midnight — matches booking)
+    let targetDate: Date;
     if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       targetDate = new Date(`${dateStr}T00:00:00.000Z`);
     } else {
-      targetDate.setHours(0, 0, 0, 0);
+      const karachiToday = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Karachi",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+      targetDate = new Date(`${karachiToday}T00:00:00.000Z`);
     }
 
+    // OPD consultation queue only — Ultrasound / X-Ray / Lab never appear here
     const where: Record<string, unknown> = {
       appointmentDate: targetDate,
+      OR: [{ serviceCategory: "OPD" }, { serviceCategory: null }],
     };
 
     if (doctorId) {

@@ -800,7 +800,9 @@ export default async function StaffDashboardPage() {
 
                       <td className="py-3 px-4">
                         <span className="font-semibold text-slate-800 block">
-                          Dr. {apt.doctor.firstName} {apt.doctor.lastName}
+                          {apt.doctor
+                            ? `Dr. ${apt.doctor.firstName} ${apt.doctor.lastName}`
+                            : "SELF"}
                         </span>
                         <span className="text-slate-500 text-[11px]">
                           {apt.department.name}

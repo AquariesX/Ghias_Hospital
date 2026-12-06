@@ -7,15 +7,17 @@ import {
 } from "@/lib/appointment-auth";
 import { generateNextAppointmentNumber } from "@/lib/appointment-number";
 import { allocateNextDoctorDailyToken } from "@/lib/appointment-token";
-import { generateNextPatientNumber, generateNextMRNumber } from "@/lib/patient-number";
+import { generateNextPatientNumber } from "@/lib/patient-number";
 import {
-  allocateNextServiceRecordNumber,
-  normalizeServiceRecordCategory,
-} from "@/lib/service-record-number";
+  allocateNextDoctorMrNumber,
+  normalizeMrInput,
+} from "@/lib/doctor-mr-number";
+import { normalizeServiceRecordCategory } from "@/lib/service-record-number";
 import { createAuditLog } from "@/lib/audit";
 import { ensureDefaultOpdDepartment } from "@/lib/department-defaults";
 import { isUuid } from "@/lib/id";
 import { isValidPakistaniMobile, PAKISTANI_PHONE_HINT } from "@/lib/phone";
+import { describePrismaWriteError } from "@/lib/prisma-errors";
 import {
   AppointmentType,
   AppointmentStatus,
@@ -39,50 +41,67 @@ const optionalUuid = z.preprocess(
   z.string().uuid("Invalid identifier").optional().nullable()
 );
 
-const createAppointmentSchema = z.object({
-  mrNumber: z.preprocess(emptyToNull, z.string().max(100).optional().nullable()),
-  patientId: optionalUuid,
-  patientName: z.preprocess(
-    emptyToNull,
-    z.string().min(1, "Patient name is required").max(150).optional().nullable()
-  ),
-  patientPhone: z.preprocess(
-    emptyToNull,
-    z.string().min(3, "Phone number is required").max(25).optional().nullable()
-  ),
-  age: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
-  gender: z.preprocess(
-    emptyToNull,
-    z.enum(["MALE", "FEMALE", "OTHER"], { message: "Please select a valid gender" }).optional().nullable()
-  ),
-  address: z.preprocess(emptyToNull, z.string().max(255).optional().nullable()),
-  relationType: z.preprocess(emptyToNull, z.string().max(50).optional().nullable()),
-  relatedPersonName: z.preprocess(emptyToNull, z.string().max(100).optional().nullable()),
-  doctorId: z.string().uuid("Please select a valid doctor"),
-  // Non-UUID placeholders (e.g. legacy UI sentinel values) are coerced to null
-  departmentId: optionalUuid,
-  appointmentType: z.nativeEnum(AppointmentType).default(AppointmentType.REGULAR),
-  appointmentDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Please select a valid appointment date (YYYY-MM-DD)")
-    .optional(),
-  appointmentTime: z.string().optional(),
-  // Multi-select lab bookings join several test names into reason/testName.
-  reason: z.preprocess(emptyToNull, z.string().max(2000).optional().nullable()),
-  fee: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
-  customFee: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
-  serviceCategory: z.preprocess(emptyToNull, z.string().optional().nullable()),
-  testName: z.preprocess(emptyToNull, z.string().max(2000).optional().nullable()),
-  notes: z.preprocess(emptyToNull, z.string().max(1000).optional().nullable()),
-  isEmergency: z.boolean().optional().default(false),
-  emergencyPriority: z.nativeEnum(EmergencyPriority).optional().nullable(),
-  emergencyReason: z.preprocess(emptyToNull, z.string().max(500).optional().nullable()),
-  immediateAttentionRequired: z.boolean().optional().default(false),
-  status: z.nativeEnum(AppointmentStatus).optional(),
-}).refine((data) => data.mrNumber || data.patientId || (data.patientName && data.patientPhone), {
-  message: "Patient name and phone number are required for new walk-in registration",
-  path: ["patientName"],
-});
+const createAppointmentSchema = z
+  .object({
+    mrNumber: z.preprocess(emptyToNull, z.string().max(100).optional().nullable()),
+    patientId: optionalUuid,
+    patientName: z.preprocess(
+      emptyToNull,
+      z.string().min(1, "Patient name is required").max(150).optional().nullable()
+    ),
+    patientPhone: z.preprocess(
+      emptyToNull,
+      z.string().min(3, "Phone number is required").max(25).optional().nullable()
+    ),
+    age: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
+    gender: z.preprocess(
+      emptyToNull,
+      z
+        .enum(["MALE", "FEMALE", "OTHER"], { message: "Please select a valid gender" })
+        .optional()
+        .nullable()
+    ),
+    address: z.preprocess(emptyToNull, z.string().max(255).optional().nullable()),
+    relationType: z.preprocess(emptyToNull, z.string().max(50).optional().nullable()),
+    relatedPersonName: z.preprocess(emptyToNull, z.string().max(100).optional().nullable()),
+    /** Attending / referring doctor. Null or omitted when isSelfReferred. */
+    doctorId: optionalUuid,
+    /** Doctor who owns the patient's MR (lookup / OPD registration). */
+    mrIssuingDoctorId: optionalUuid,
+    isSelfReferred: z.boolean().optional().default(false),
+    /** true = allocate new doctor-scoped MR on OPD registration */
+    registerNewPatient: z.boolean().optional().default(false),
+    departmentId: optionalUuid,
+    appointmentType: z.nativeEnum(AppointmentType).default(AppointmentType.REGULAR),
+    appointmentDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Please select a valid appointment date (YYYY-MM-DD)")
+      .optional(),
+    appointmentTime: z.string().optional(),
+    reason: z.preprocess(emptyToNull, z.string().max(2000).optional().nullable()),
+    fee: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
+    customFee: z.preprocess(emptyToNull, z.union([z.string(), z.number()]).optional().nullable()),
+    serviceCategory: z.preprocess(emptyToNull, z.string().optional().nullable()),
+    testName: z.preprocess(emptyToNull, z.string().max(2000).optional().nullable()),
+    notes: z.preprocess(emptyToNull, z.string().max(1000).optional().nullable()),
+    isEmergency: z.boolean().optional().default(false),
+    emergencyPriority: z.nativeEnum(EmergencyPriority).optional().nullable(),
+    emergencyReason: z.preprocess(emptyToNull, z.string().max(500).optional().nullable()),
+    immediateAttentionRequired: z.boolean().optional().default(false),
+    status: z.nativeEnum(AppointmentStatus).optional(),
+  })
+  .refine(
+    (data) =>
+      data.patientId ||
+      data.isSelfReferred ||
+      data.registerNewPatient ||
+      data.mrNumber ||
+      (data.patientName && data.patientPhone),
+    {
+      message: "Patient identification or new patient details are required",
+      path: ["patientName"],
+    }
+  );
 
 function firstValidationMessage(
   fieldErrors: Record<string, string[] | undefined>,
@@ -113,120 +132,190 @@ export async function GET(request: NextRequest) {
     const { searchParams } = request.nextUrl;
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const pageSize = Math.min(50, Math.max(1, parseInt(searchParams.get("pageSize") || "10", 10)));
-    const date = searchParams.get("date"); // "today", "tomorrow", or "YYYY-MM-DD"
+    const date = searchParams.get("date"); // "today", "yesterday", "tomorrow", or "YYYY-MM-DD"
     const departmentId = searchParams.get("departmentId") || undefined;
-    const doctorId = searchParams.get("doctorId") || undefined;
+    const doctorId = searchParams.get("doctorId") || undefined; // uuid | "self"
     const appointmentType = searchParams.get("appointmentType") as AppointmentType | undefined;
     const status = searchParams.get("status") as AppointmentStatus | undefined;
+    const serviceCategory = searchParams.get("serviceCategory")?.trim() || "";
+    const bookingTab = searchParams.get("tab")?.trim() || "all"; // all | opd | tests
     const search = searchParams.get("search")?.trim() || "";
 
     const where: Record<string, unknown> = {};
 
-    // Date filtering
+    // Date filtering — Asia/Karachi calendar day as UTC midnight (same as POST booking)
     if (date === "today") {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      where.appointmentDate = today;
+      where.appointmentDate = new Date(`${karachiDateString(0)}T00:00:00.000Z`);
+    } else if (date === "yesterday") {
+      where.appointmentDate = new Date(`${karachiDateString(-1)}T00:00:00.000Z`);
     } else if (date === "tomorrow") {
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      tomorrow.setHours(0, 0, 0, 0);
-      where.appointmentDate = tomorrow;
+      where.appointmentDate = new Date(`${karachiDateString(1)}T00:00:00.000Z`);
     } else if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      const targetDate = new Date(`${date}T00:00:00.000Z`);
-      where.appointmentDate = targetDate;
+      where.appointmentDate = new Date(`${date}T00:00:00.000Z`);
     }
 
     if (departmentId) where.departmentId = departmentId;
-    if (doctorId) where.doctorId = doctorId;
+    if (doctorId === "self") {
+      where.isSelfReferred = true;
+    } else if (doctorId) {
+      where.doctorId = doctorId;
+    }
     if (appointmentType) where.appointmentType = appointmentType;
     if (status) where.status = status;
 
-    if (search) {
-      where.OR = [
-        { appointmentNumber: { contains: search, mode: "insensitive" } },
-        { serviceRecordNumber: { contains: search, mode: "insensitive" } },
-        { mrNumber: { contains: search, mode: "insensitive" } },
-        {
-          patient: {
-            OR: [
-              { firstName: { contains: search, mode: "insensitive" } },
-              { lastName: { contains: search, mode: "insensitive" } },
-              { patientNumber: { contains: search, mode: "insensitive" } },
-              { mrNumber: { contains: search, mode: "insensitive" } },
-              { cnic: { contains: search, mode: "insensitive" } },
-              { phone: { contains: search, mode: "insensitive" } },
-            ],
-          },
-        },
-      ];
+    const diagnosticCategories = ["ULTRASOUND", "XRAY", "LAB_TEST"];
+    const opdCategoryFilter = {
+      OR: [{ serviceCategory: "OPD" }, { serviceCategory: null }],
+    };
+    const andFilters: Record<string, unknown>[] = [];
+
+    if (serviceCategory === "OPD") {
+      andFilters.push(opdCategoryFilter);
+    } else if (diagnosticCategories.includes(serviceCategory)) {
+      where.serviceCategory = serviceCategory;
+    } else if (bookingTab === "opd") {
+      andFilters.push(opdCategoryFilter);
+    } else if (bookingTab === "tests") {
+      where.serviceCategory = { in: diagnosticCategories };
     }
 
-    const [total, appointments] = await Promise.all([
-      prisma.appointment.count({ where }),
-      prisma.appointment.findMany({
-        where,
-        orderBy: [
-          { appointmentDate: "desc" },
-          { appointmentTime: "asc" },
-          { createdAt: "desc" },
-        ],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-        include: {
-          patient: {
-            select: {
-              id: true,
-              patientNumber: true,
-              mrNumber: true,
-              firstName: true,
-              lastName: true,
-              cnic: true,
-              phone: true,
-              gender: true,
-              dateOfBirth: true,
-              bloodGroup: true,
-              address: true,
-              relationType: true,
-              relatedPersonName: true,
-              status: true,
+    const searchOr = search
+      ? [
+          { appointmentNumber: { contains: search, mode: "insensitive" } },
+          { serviceRecordNumber: { contains: search, mode: "insensitive" } },
+          { mrNumber: { contains: search, mode: "insensitive" } },
+          { reason: { contains: search, mode: "insensitive" } },
+          {
+            patient: {
+              OR: [
+                { firstName: { contains: search, mode: "insensitive" } },
+                { lastName: { contains: search, mode: "insensitive" } },
+                { patientNumber: { contains: search, mode: "insensitive" } },
+                { mrNumber: { contains: search, mode: "insensitive" } },
+                { cnic: { contains: search, mode: "insensitive" } },
+                { phone: { contains: search, mode: "insensitive" } },
+              ],
             },
           },
-          doctor: {
-            select: {
-              id: true,
-              doctorNumber: true,
-              firstName: true,
-              lastName: true,
-              specialization: true,
-              qualifications: true,
-              designationEnglish: true,
-              nameUrdu: true,
-              specializationUrdu: true,
-              qualificationsUrdu: true,
-              subSpecialtyUrdu: true,
-              roomNumber: true,
-              consultationFee: true,
+          {
+            doctor: {
+              OR: [
+                { firstName: { contains: search, mode: "insensitive" } },
+                { lastName: { contains: search, mode: "insensitive" } },
+              ],
             },
           },
-          department: {
-            select: {
-              id: true,
-              code: true,
-              name: true,
+        ]
+      : null;
+
+    if (searchOr) {
+      andFilters.push({ OR: searchOr });
+    }
+    if (andFilters.length === 1) {
+      Object.assign(where, andFilters[0]);
+    } else if (andFilters.length > 1) {
+      where.AND = andFilters;
+    }
+
+    // Summary counts: same date / doctor / search scope; ignore tab, service, status, type
+    const summaryBase: Record<string, unknown> = {};
+    if (where.appointmentDate) summaryBase.appointmentDate = where.appointmentDate;
+    if (doctorId === "self") summaryBase.isSelfReferred = true;
+    else if (doctorId) summaryBase.doctorId = doctorId;
+    if (departmentId) summaryBase.departmentId = departmentId;
+
+    const mergeSummary = (...extras: Record<string, unknown>[]) => {
+      const clauses: Record<string, unknown>[] = [];
+      if (searchOr) clauses.push({ OR: searchOr });
+      for (const extra of extras) clauses.push(extra);
+      if (clauses.length === 0) return { ...summaryBase };
+      if (clauses.length === 1) return { ...summaryBase, ...clauses[0] };
+      return { ...summaryBase, AND: clauses };
+    };
+
+    const [total, appointments, summaryTotal, summaryOpd, summaryTests, summaryWaiting] =
+      await Promise.all([
+        prisma.appointment.count({ where }),
+        prisma.appointment.findMany({
+          where,
+          orderBy: [
+            { appointmentDate: "desc" },
+            { createdAt: "desc" },
+            { appointmentTime: "asc" },
+          ],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          include: {
+            patient: {
+              select: {
+                id: true,
+                patientNumber: true,
+                mrNumber: true,
+                firstName: true,
+                lastName: true,
+                cnic: true,
+                phone: true,
+                gender: true,
+                dateOfBirth: true,
+                bloodGroup: true,
+                address: true,
+                relationType: true,
+                relatedPersonName: true,
+                status: true,
+                mrIssuingDoctor: {
+                  select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
+              },
+            },
+            doctor: {
+              select: {
+                id: true,
+                doctorNumber: true,
+                firstName: true,
+                lastName: true,
+                specialization: true,
+                qualifications: true,
+                designationEnglish: true,
+                nameUrdu: true,
+                specializationUrdu: true,
+                qualificationsUrdu: true,
+                subSpecialtyUrdu: true,
+                roomNumber: true,
+                consultationFee: true,
+              },
+            },
+            department: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+              },
+            },
+            createdBy: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                role: true,
+              },
             },
           },
-          createdBy: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              role: true,
-            },
-          },
-        },
-      }),
-    ]);
+        }),
+        prisma.appointment.count({ where: mergeSummary() }),
+        prisma.appointment.count({ where: mergeSummary(opdCategoryFilter) }),
+        prisma.appointment.count({
+          where: mergeSummary({ serviceCategory: { in: diagnosticCategories } }),
+        }),
+        prisma.appointment.count({
+          where: mergeSummary(opdCategoryFilter, {
+            status: AppointmentStatus.WAITING,
+          }),
+        }),
+      ]);
 
     return NextResponse.json({
       appointments,
@@ -235,6 +324,12 @@ export async function GET(request: NextRequest) {
         pageSize,
         total,
         totalPages: Math.ceil(total / pageSize),
+      },
+      summary: {
+        total: summaryTotal,
+        opd: summaryOpd,
+        investigations: summaryTests,
+        waiting: summaryWaiting,
       },
     });
   } catch (err: unknown) {
@@ -297,16 +392,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 1. Resolve Patient: prioritize MR number, existing patientId, or phone
-    let patient: {
-      id: string;
-      firstName: string;
-      lastName: string;
-      patientNumber: string;
-      mrNumber: string | null;
-      status: string;
-    } | null = null;
-
     const parseAgeToDob = (ageVal?: string | number | null): Date => {
       if (ageVal != null && ageVal !== "") {
         const num = parseInt(String(ageVal).replace(/[^0-9]/g, ""), 10);
@@ -324,151 +409,250 @@ export async function POST(request: NextRequest) {
     const patientRelationType = data.relationType?.trim() || null;
     const patientRelatedPersonName = data.relatedPersonName?.trim() || null;
 
-    if (data.mrNumber?.trim()) {
-      const cleanMR = data.mrNumber.trim();
-      patient = await prisma.patient.findFirst({
-        where: {
-          OR: [
-            { mrNumber: cleanMR },
-            { patientNumber: cleanMR },
-          ],
-        },
-        select: { id: true, firstName: true, lastName: true, patientNumber: true, mrNumber: true, status: true },
-      });
+    const bookingServiceCategory = normalizeServiceRecordCategory(
+      data.serviceCategory
+    );
+    const isDiagnostic =
+      bookingServiceCategory === "ULTRASOUND" ||
+      bookingServiceCategory === "XRAY" ||
+      bookingServiceCategory === "LAB_TEST";
+    const isSelfReferred = Boolean(data.isSelfReferred) || (!data.doctorId && isDiagnostic);
+    const isOpdBooking = !isDiagnostic;
 
-      if (!patient && data.patientName && data.patientPhone) {
-        // Register new patient with the entered MR Number
-        const cleanPhone = data.patientPhone.trim();
-        const patientNumber = await generateNextPatientNumber();
-        const trimmedName = data.patientName.trim();
-        const parts = trimmedName.split(/\s+/);
-        const firstName = parts[0] || "Patient";
-        const lastName = parts.slice(1).join(" ") || ".";
+    type PatientRow = {
+      id: string;
+      firstName: string;
+      lastName: string;
+      patientNumber: string;
+      mrNumber: string | null;
+      mrIssuingDoctorId: string | null;
+      status: string;
+    };
 
-        patient = await prisma.patient.create({
-          data: {
-            patientNumber,
-            mrNumber: cleanMR,
-            firstName,
-            lastName,
-            gender: patientGender,
-            dateOfBirth: parseAgeToDob(data.age),
-            phone: cleanPhone,
-            address: patientAddress,
-            relationType: patientRelationType,
-            relatedPersonName: patientRelatedPersonName,
-            bloodGroup: "B_POSITIVE",
-            emergencyContactName: patientRelatedPersonName || trimmedName,
-            emergencyContactPhone: cleanPhone,
-            emergencyContactRelation: patientRelationType,
-            status: "ACTIVE",
-          },
-          select: { id: true, firstName: true, lastName: true, patientNumber: true, mrNumber: true, status: true },
-        });
-      } else if (!patient) {
+    let patient: PatientRow | null = null;
+    let allocateMrOnCreate = false;
+    let mrIssuingDoctorIdForCreate: string | null = null;
+
+    // --- Doctor (optional for self-referred diagnostics) ---
+    let doctor: {
+      id: string;
+      firstName: string;
+      lastName: string;
+      departmentId: string | null;
+      consultationFee: Prisma.Decimal | null;
+      regularFee: Prisma.Decimal | null;
+      followUpFee: Prisma.Decimal | null;
+      emergencyFee: Prisma.Decimal | null;
+      status: string;
+    } | null = null;
+
+    if (!isSelfReferred) {
+      if (!data.doctorId) {
         return NextResponse.json(
-          { error: `Patient with MR Number "${cleanMR}" was not found. Please provide Patient Name & Contact Phone to register.` },
-          { status: 404 }
+          { error: "Please select a doctor." },
+          { status: 400 }
         );
       }
-    } else if (data.patientId) {
+      doctor = await prisma.doctor.findUnique({
+        where: { id: data.doctorId },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          departmentId: true,
+          consultationFee: true,
+          regularFee: true,
+          followUpFee: true,
+          emergencyFee: true,
+          status: true,
+        },
+      });
+      if (!doctor) {
+        return NextResponse.json({ error: "Selected doctor not found" }, { status: 404 });
+      }
+      if (doctor.status !== "ACTIVE") {
+        return NextResponse.json(
+          {
+            error: `Dr. ${doctor.firstName} ${doctor.lastName} is currently inactive/on-leave`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Single doctor source: attending doctorId; mrIssuingDoctorId only differs if ever sent explicitly
+    const mrDoctorId = data.mrIssuingDoctorId || data.doctorId || null;
+    const cleanMR = normalizeMrInput(data.mrNumber);
+
+    // --- Resolve / register patient ---
+    if (data.patientId) {
       patient = await prisma.patient.findUnique({
         where: { id: data.patientId },
-        select: { id: true, firstName: true, lastName: true, patientNumber: true, mrNumber: true, status: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          patientNumber: true,
+          mrNumber: true,
+          mrIssuingDoctorId: true,
+          status: true,
+        },
       });
       if (!patient) {
         return NextResponse.json({ error: "Patient record not found" }, { status: 404 });
       }
-    } else if (data.patientPhone) {
-      const cleanPhone = data.patientPhone.trim();
-      const existing = await prisma.patient.findFirst({
-        where: { phone: cleanPhone },
-        select: { id: true, firstName: true, lastName: true, patientNumber: true, mrNumber: true, status: true },
-      });
-
-      if (existing) {
-        patient = existing;
-      } else {
-        const patientNumber = await generateNextPatientNumber();
-        const mrNumber = await generateNextMRNumber();
-        const trimmedName = (data.patientName || "Walk-in Patient").trim();
-        const parts = trimmedName.split(/\s+/);
-        const firstName = parts[0] || "Patient";
-        const lastName = parts.slice(1).join(" ") || ".";
-
-        patient = await prisma.patient.create({
-          data: {
-            patientNumber,
-            mrNumber,
-            firstName,
-            lastName,
-            gender: patientGender,
-            dateOfBirth: parseAgeToDob(data.age),
-            phone: cleanPhone,
-            address: patientAddress,
-            relationType: patientRelationType,
-            relatedPersonName: patientRelatedPersonName,
-            bloodGroup: "B_POSITIVE",
-            emergencyContactName: patientRelatedPersonName || trimmedName,
-            emergencyContactPhone: cleanPhone,
-            emergencyContactRelation: patientRelationType,
-            status: "ACTIVE",
+    } else if (isDiagnostic && !isSelfReferred) {
+      // Appointment Test (doctor-referred): MR + doctor lookup required — never create
+      if (!mrDoctorId || !cleanMR) {
+        return NextResponse.json(
+          {
+            error:
+              "Select the MR-issuing doctor and enter the complete MR number to look up the patient.",
           },
-          select: { id: true, firstName: true, lastName: true, patientNumber: true, mrNumber: true, status: true },
-        });
+          { status: 400 }
+        );
       }
-    }
-
-    if (!patient) {
-      return NextResponse.json({ error: "Could not identify or register patient" }, { status: 400 });
-    }
-
-    // Update patient record if additional demographics provided during booking
-    if (patientAddress || patientRelationType || patientRelatedPersonName || data.gender || (data.age != null && data.age !== "")) {
-      const updateData: Record<string, string | Date> = {};
-      if (patientAddress) updateData.address = patientAddress;
-      if (patientRelationType) updateData.relationType = patientRelationType;
-      if (patientRelatedPersonName) updateData.relatedPersonName = patientRelatedPersonName;
-      if (data.gender) updateData.gender = data.gender;
-      if (data.age != null && data.age !== "") updateData.dateOfBirth = parseAgeToDob(data.age);
-
-      await prisma.patient.update({
-        where: { id: patient.id },
-        data: updateData,
-      }).catch((err) => console.error("Failed to update patient demographics during appointment:", err));
-    }
-
-    // 2. Verify Doctor exists and is active
-    const doctor = await prisma.doctor.findUnique({
-      where: { id: data.doctorId },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        departmentId: true,
-        consultationFee: true,
-        regularFee: true,
-        followUpFee: true,
-        emergencyFee: true,
-        status: true,
-      },
-    });
-
-    if (!doctor) {
-      return NextResponse.json({ error: "Selected doctor not found" }, { status: 404 });
-    }
-
-    if (doctor.status !== "ACTIVE") {
+      patient = await prisma.patient.findFirst({
+        where: { mrIssuingDoctorId: mrDoctorId, mrNumber: cleanMR },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          patientNumber: true,
+          mrNumber: true,
+          mrIssuingDoctorId: true,
+          status: true,
+        },
+      });
+      if (!patient) {
+        return NextResponse.json(
+          {
+            error: `No patient found for this doctor with MR "${cleanMR}". Tests cannot be linked to an unmatched MR.`,
+          },
+          { status: 404 }
+        );
+      }
+    } else if (isSelfReferred) {
+      // Self-referred: manual demographics, no MR
+      if (!data.patientName?.trim() || !data.patientPhone?.trim()) {
+        return NextResponse.json(
+          { error: "Patient name and phone are required for self-referred tests." },
+          { status: 400 }
+        );
+      }
+      const cleanPhone = data.patientPhone.trim();
+      const patientNumber = await generateNextPatientNumber();
+      const trimmedName = data.patientName.trim();
+      const parts = trimmedName.split(/\s+/);
+      patient = await prisma.patient.create({
+        data: {
+          patientNumber,
+          mrNumber: null,
+          mrIssuingDoctorId: null,
+          firstName: parts[0] || "Patient",
+          lastName: parts.slice(1).join(" ") || ".",
+          gender: patientGender,
+          dateOfBirth: parseAgeToDob(data.age),
+          phone: cleanPhone,
+          address: patientAddress,
+          relationType: patientRelationType,
+          relatedPersonName: patientRelatedPersonName,
+          bloodGroup: "B_POSITIVE",
+          emergencyContactName: patientRelatedPersonName || trimmedName,
+          emergencyContactPhone: cleanPhone,
+          emergencyContactRelation: patientRelationType,
+          status: "ACTIVE",
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          patientNumber: true,
+          mrNumber: true,
+          mrIssuingDoctorId: true,
+          status: true,
+        },
+      });
+    } else if (cleanMR && mrDoctorId && !data.registerNewPatient) {
+      // Returning OPD patient: doctor-scoped MR lookup
+      patient = await prisma.patient.findFirst({
+        where: { mrIssuingDoctorId: mrDoctorId, mrNumber: cleanMR },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          patientNumber: true,
+          mrNumber: true,
+          mrIssuingDoctorId: true,
+          status: true,
+        },
+      });
+      if (!patient) {
+        return NextResponse.json(
+          {
+            error: `No patient found for this doctor with MR "${cleanMR}".`,
+          },
+          { status: 404 }
+        );
+      }
+    } else if (data.registerNewPatient || (data.patientName && data.patientPhone && isOpdBooking)) {
+      // New OPD patient — MR allocated in booking transaction
+      if (!doctor) {
+        return NextResponse.json(
+          { error: "Select a doctor before registering a new patient." },
+          { status: 400 }
+        );
+      }
+      if (!data.patientName?.trim() || !data.patientPhone?.trim()) {
+        return NextResponse.json(
+          { error: "Patient name and phone are required to register a new patient." },
+          { status: 400 }
+        );
+      }
+      allocateMrOnCreate = true;
+      mrIssuingDoctorIdForCreate = doctor.id;
+    } else {
       return NextResponse.json(
-        { error: `Dr. ${doctor.firstName} ${doctor.lastName} is currently inactive/on-leave` },
+        { error: "Could not identify or register patient" },
         { status: 400 }
       );
     }
 
-    // 3. Resolve Department (payload → doctor → ensure default OPD exists)
+    if (patient && patient.status === "DECEASED") {
+      return NextResponse.json(
+        { error: "Cannot book an appointment for a deceased patient." },
+        { status: 400 }
+      );
+    }
+
+    if (patient) {
+      if (
+        patientAddress ||
+        patientRelationType ||
+        patientRelatedPersonName ||
+        data.gender ||
+        (data.age != null && data.age !== "")
+      ) {
+        const updateData: Record<string, string | Date> = {};
+        if (patientAddress) updateData.address = patientAddress;
+        if (patientRelationType) updateData.relationType = patientRelationType;
+        if (patientRelatedPersonName)
+          updateData.relatedPersonName = patientRelatedPersonName;
+        if (data.gender) updateData.gender = data.gender;
+        if (data.age != null && data.age !== "")
+          updateData.dateOfBirth = parseAgeToDob(data.age);
+        await prisma.patient
+          .update({ where: { id: patient.id }, data: updateData })
+          .catch((err) =>
+            console.error("Failed to update patient demographics during appointment:", err)
+          );
+      }
+    }
+
+    // Department
     let targetDeptId =
       (data.departmentId && isUuid(data.departmentId) ? data.departmentId : null) ||
-      doctor.departmentId ||
+      doctor?.departmentId ||
       null;
 
     if (targetDeptId) {
@@ -484,9 +668,7 @@ export async function POST(request: NextRequest) {
     if (!targetDeptId) {
       const defaultDept = await ensureDefaultOpdDepartment();
       targetDeptId = defaultDept.id;
-
-      // Link doctor to the default department when they were created without one
-      if (!doctor.departmentId) {
+      if (doctor && !doctor.departmentId) {
         await prisma.doctor
           .update({
             where: { id: doctor.id },
@@ -505,7 +687,10 @@ export async function POST(request: NextRequest) {
 
     if (!department || department.status !== "ACTIVE") {
       return NextResponse.json(
-        { error: "Department is inactive or not found. Please create an OPD department in Admin." },
+        {
+          error:
+            "Department is inactive or not found. Please create an OPD department in Admin.",
+        },
         { status: 400 }
       );
     }
@@ -553,8 +738,8 @@ export async function POST(request: NextRequest) {
     const isToday = dateStr === todayStr;
     const initialStatus = data.status || (isToday ? AppointmentStatus.WAITING : AppointmentStatus.SCHEDULED);
 
-    // Prevent accidental duplicate appointments for the same patient, doctor, and date (OPD visits only)
-    if (serviceLabel === "OPD") {
+    // Prevent duplicate OPD for same patient+doctor+date
+    if (isOpdBooking && patient && doctor) {
       const existingDuplicateAppointment = await prisma.appointment.findFirst({
         where: {
           patientId: patient.id,
@@ -582,10 +767,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 6. Generate sequential Appointment Number
     const appointmentNumber = await generateNextAppointmentNumber();
 
-    // Determine fee before the transaction (doctor fees are immutable for this request)
     const explicitFee =
       data.fee != null && data.fee !== ""
         ? Number(data.fee)
@@ -595,7 +778,7 @@ export async function POST(request: NextRequest) {
     let calculatedFee = 0;
     if (explicitFee !== null && !isNaN(explicitFee) && explicitFee >= 0) {
       calculatedFee = explicitFee;
-    } else {
+    } else if (doctor) {
       const regFee = doctor.regularFee
         ? Number(doctor.regularFee)
         : Number(doctor.consultationFee);
@@ -611,34 +794,72 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const bookingServiceCategory = normalizeServiceRecordCategory(
-      data.serviceCategory || serviceLabel
-    );
-
-    // 7. Atomic transaction: service record # + per-doctor daily token + appointment
-    // Retry on rare unique conflicts (simultaneous bookings).
     let appointment;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         appointment = await prisma.$transaction(async (tx) => {
-          const { serviceCategory: svcCategory, serviceRecordNumber } =
-            await allocateNextServiceRecordNumber(tx, bookingServiceCategory);
+          let bookingPatient = patient;
 
-          const tokenNumber = await allocateNextDoctorDailyToken(
-            tx,
-            doctor.id,
-            appointmentDate
-          );
+          if (!bookingPatient && allocateMrOnCreate && mrIssuingDoctorIdForCreate) {
+            const mrNumber = await allocateNextDoctorMrNumber(
+              tx,
+              mrIssuingDoctorIdForCreate
+            );
+            const patientNumber = await generateNextPatientNumber();
+            const trimmedName = (data.patientName || "Patient").trim();
+            const parts = trimmedName.split(/\s+/);
+            const cleanPhone = (data.patientPhone || "N/A").trim();
+            bookingPatient = await tx.patient.create({
+              data: {
+                patientNumber,
+                mrNumber,
+                mrIssuingDoctorId: mrIssuingDoctorIdForCreate,
+                firstName: parts[0] || "Patient",
+                lastName: parts.slice(1).join(" ") || ".",
+                gender: patientGender,
+                dateOfBirth: parseAgeToDob(data.age),
+                phone: cleanPhone,
+                address: patientAddress,
+                relationType: patientRelationType,
+                relatedPersonName: patientRelatedPersonName,
+                bloodGroup: "B_POSITIVE",
+                emergencyContactName: patientRelatedPersonName || trimmedName,
+                emergencyContactPhone: cleanPhone,
+                emergencyContactRelation: patientRelationType,
+                status: "ACTIVE",
+              },
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                patientNumber: true,
+                mrNumber: true,
+                mrIssuingDoctorId: true,
+                status: true,
+              },
+            });
+          }
+
+          if (!bookingPatient) {
+            throw new Error("Could not identify or register patient");
+          }
+
+          // Daily doctor tokens are OPD-only — investigations never consume the sequence
+          const tokenNumber =
+            isOpdBooking && doctor
+              ? await allocateNextDoctorDailyToken(tx, doctor.id, appointmentDate)
+              : null;
 
           const created = await tx.appointment.create({
             data: {
               appointmentNumber,
               tokenNumber,
-              serviceRecordNumber,
-              serviceCategory: svcCategory,
-              mrNumber: patient.mrNumber || null,
-              patient: { connect: { id: patient.id } },
-              doctor: { connect: { id: doctor.id } },
+              serviceRecordNumber: null,
+              serviceCategory: bookingServiceCategory,
+              mrNumber: bookingPatient.mrNumber || null,
+              isSelfReferred,
+              patient: { connect: { id: bookingPatient.id } },
+              ...(doctor ? { doctor: { connect: { id: doctor.id } } } : {}),
               department: { connect: { id: department.id } },
               appointmentType: data.appointmentType,
               appointmentDate,
@@ -655,7 +876,13 @@ export async function POST(request: NextRequest) {
               createdBy: { connect: { id: user.id } },
             },
             include: {
-              patient: true,
+              patient: {
+                include: {
+                  mrIssuingDoctor: {
+                    select: { id: true, firstName: true, lastName: true },
+                  },
+                },
+              },
               doctor: true,
               department: true,
               createdBy: {
@@ -669,17 +896,21 @@ export async function POST(request: NextRequest) {
             },
           });
 
-          const eventTitle =
-            serviceLabel !== "OPD"
-              ? `${serviceLabel} ${serviceRecordNumber} · Token #${tokenNumber} Issued`
-              : `OPD ${serviceRecordNumber} · Token #${tokenNumber} Issued (${created.appointmentType})`;
+          const doctorLabel = doctor
+            ? `Dr. ${doctor.firstName} ${doctor.lastName}`
+            : "SELF";
+          const mrLabel = isSelfReferred
+            ? "SELF"
+            : bookingPatient.mrNumber || "—";
+          const tokenLabel =
+            tokenNumber != null ? ` · Token #${tokenNumber}` : "";
 
           await tx.timelineEvent.create({
             data: {
-              patientId: patient.id,
+              patientId: bookingPatient.id,
               eventType: "APPOINTMENT_SCHEDULED",
-              title: eventTitle,
-              description: `${serviceRecordNumber} · Token #${tokenNumber} (${created.appointmentNumber}) booked for Dr. ${doctor.firstName} ${doctor.lastName} (${department.name}) on ${dateStr} at ${appointmentTime}. Fee: PKR ${created.consultationFee}. Service/Reason: ${appointmentReason}`,
+              title: `${serviceLabel} booked (MR ${mrLabel})${tokenLabel}`,
+              description: `${serviceLabel} · MR ${mrLabel} · ${doctorLabel} (${department.name}) on ${dateStr} at ${appointmentTime}. Fee: PKR ${created.consultationFee}. ${appointmentReason}`,
               entityId: created.id,
               performerName: `${user.firstName} ${user.lastName}`,
               performerRole: user.role,
@@ -692,43 +923,39 @@ export async function POST(request: NextRequest) {
       } catch (err) {
         const isUniqueConflict =
           err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === "P2002" &&
-          Array.isArray(err.meta?.target) &&
-          ((err.meta?.target as string[]).includes("tokenNumber") ||
-            (err.meta?.target as string[]).includes("serviceRecordNumber"));
+          err.code === "P2002";
         if (!isUniqueConflict || attempt === 2) throw err;
       }
     }
 
     if (!appointment) {
       return NextResponse.json(
-        { error: "Failed to allocate appointment token. Please try again." },
+        { error: "Failed to create appointment. Please try again." },
         { status: 500 }
       );
     }
 
-    // Calculate queue position for today's appointment
     let queuePosition = 1;
-    if (appointment.status === AppointmentStatus.WAITING || appointment.status === AppointmentStatus.SCHEDULED) {
+    if (
+      doctor &&
+      (appointment.status === AppointmentStatus.WAITING ||
+        appointment.status === AppointmentStatus.SCHEDULED)
+    ) {
       const activeQueue = await prisma.appointment.findMany({
         where: {
           doctorId: doctor.id,
           appointmentDate,
-          status: { in: [AppointmentStatus.WAITING, AppointmentStatus.SCHEDULED] },
+          status: {
+            in: [AppointmentStatus.WAITING, AppointmentStatus.SCHEDULED],
+          },
         },
-        orderBy: [
-          { isEmergency: "desc" },
-          { createdAt: "asc" },
-        ],
+        orderBy: [{ isEmergency: "desc" }, { createdAt: "asc" }],
         select: { id: true },
       });
       const pos = activeQueue.findIndex((item) => item.id === appointment.id);
-      if (pos !== -1) {
-        queuePosition = pos + 1;
-      }
+      if (pos !== -1) queuePosition = pos + 1;
     }
 
-    // System Audit Log
     await createAuditLog({
       action: "CREATE",
       entity: "APPOINTMENT",
@@ -738,15 +965,14 @@ export async function POST(request: NextRequest) {
       userName: `${user.firstName} ${user.lastName}`,
       newValue: JSON.stringify({
         appointmentNumber: appointment.appointmentNumber,
-        patientNumber: patient.patientNumber,
-        patientName: `${patient.firstName} ${patient.lastName}`,
-        doctor: `Dr. ${doctor.firstName} ${doctor.lastName}`,
+        mrNumber: appointment.mrNumber,
+        isSelfReferred,
+        doctor: doctor
+          ? `Dr. ${doctor.firstName} ${doctor.lastName}`
+          : "SELF",
         department: department.name,
         type: appointment.appointmentType,
-        date: data.appointmentDate,
-        time: appointment.appointmentTime,
         fee: appointment.consultationFee.toString(),
-        isEmergency,
         queuePosition,
       }),
     });
@@ -762,9 +988,13 @@ export async function POST(request: NextRequest) {
   } catch (err: unknown) {
     if (err instanceof Response) return err;
     console.error("Error creating appointment:", err);
+    const mapped = describePrismaWriteError(err, "appointment");
     return NextResponse.json(
-      { error: "Failed to create appointment" },
-      { status: 500 }
+      {
+        error: mapped.error,
+        code: mapped.code,
+      },
+      { status: mapped.status }
     );
   }
 }

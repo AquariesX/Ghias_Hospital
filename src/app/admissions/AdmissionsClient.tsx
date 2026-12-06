@@ -6,7 +6,6 @@ import Link from "next/link";
 import {
   BedDouble,
   Search,
-  User,
   Stethoscope,
   CheckCircle2,
   AlertCircle,
@@ -64,6 +63,7 @@ interface PatientResult {
   id: string;
   patientNumber: string;
   mrNumber: string | null;
+  mrIssuingDoctorId?: string | null;
   firstName: string;
   lastName: string;
   gender: "MALE" | "FEMALE" | "OTHER";
@@ -120,15 +120,11 @@ export default function AdmissionsClient({
   const queryDoctorId = searchParams.get("doctorId");
   const queryDiagnosis = searchParams.get("diagnosis");
 
-  // Auto-generated MR Number for Walk-In / New Patient
-  const [autoMrNumber, setAutoMrNumber] = useState<string>("Loading...");
-  // Next available IPD admission number (preview; server allocates final)
-  const [nextIpdPreview, setNextIpdPreview] = useState<string | null>(null);
-
-  // Quick lookup state
-  const [patientSearch, setPatientSearch] = useState("");
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchResults, setSearchResults] = useState<PatientResult[]>([]);
+  // Doctor-scoped MR lookup (no walk-in MR generation on admission)
+  const [mrIssuingDoctorId, setMrIssuingDoctorId] = useState("");
+  const [lookupMrInput, setLookupMrInput] = useState("");
+  const [isLookingUpPatient, setIsLookingUpPatient] = useState(false);
+  const [lookupMessage, setLookupMessage] = useState<string | null>(null);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
   const [isExistingPatient, setIsExistingPatient] = useState(false);
 
@@ -215,51 +211,6 @@ export default function AdmissionsClient({
     }, 10000);
     return () => clearInterval(timer);
   }, []);
-
-  // Fetch next sequential MR Number on demand (patient identity — not admission ID)
-  const fetchNextMRNumber = async () => {
-    try {
-      const res = await fetch("/api/patients/next-number");
-      if (!res.ok) return;
-      const cType = res.headers.get("content-type");
-      if (!cType || !cType.includes("application/json")) return;
-      const json = await res.json();
-      if (json.data?.mrNumber) {
-        setAutoMrNumber(json.data.mrNumber);
-        setMrNumber(json.data.mrNumber);
-      } else if (json.mrNumber) {
-        setAutoMrNumber(json.mrNumber);
-        setMrNumber(json.mrNumber);
-      }
-    } catch (err) {
-      console.error("Failed to load next MR number:", err);
-    }
-  };
-
-  const fetchNextIpdNumber = async () => {
-    try {
-      const res = await fetch("/api/admissions/next-number");
-      if (!res.ok) return;
-      const cType = res.headers.get("content-type");
-      if (!cType || !cType.includes("application/json")) return;
-      const json = await res.json();
-      const next =
-        json.admissionNumber || json.data?.admissionNumber || null;
-      if (next) setNextIpdPreview(next);
-    } catch (err) {
-      console.error("Failed to load next IPD number:", err);
-    }
-  };
-
-  // Pre-load next MR (walk-in) and next IPD admission number
-  useEffect(() => {
-    startTransition(() => {
-      if (!queryPatientId) {
-        void fetchNextMRNumber();
-      }
-      void fetchNextIpdNumber();
-    });
-  }, [queryPatientId]);
 
   // Load active doctors from PostgreSQL
   useEffect(() => {
@@ -370,43 +321,62 @@ export default function AdmissionsClient({
         .then((data) => {
           if (data.patient) {
             populatePatientData(data.patient);
+            if (data.patient.mrIssuingDoctorId) {
+              setMrIssuingDoctorId(data.patient.mrIssuingDoctorId);
+            }
+            if (data.patient.mrNumber) {
+              setLookupMrInput(data.patient.mrNumber);
+            }
           }
         })
         .catch((err) => console.error("Failed to load pre-selected patient:", err));
     }
   }, [queryPatientId]);
 
-  // Debounced search for quick-fill
-  useEffect(() => {
-    const timer = setTimeout(async () => {
-      if (!patientSearch.trim() || patientSearch.trim().length < 2) {
-        setSearchResults([]);
+  const handleDoctorMrLookup = async () => {
+    setLookupMessage(null);
+    setErrorMessage(null);
+    if (!mrIssuingDoctorId) {
+      setLookupMessage("Select the MR-issuing doctor first.");
+      return;
+    }
+    if (!lookupMrInput.trim()) {
+      setLookupMessage("Enter the complete MR number.");
+      return;
+    }
+    setIsLookingUpPatient(true);
+    try {
+      const res = await fetch(
+        `/api/patients/lookup?doctorId=${encodeURIComponent(mrIssuingDoctorId)}&mrNumber=${encodeURIComponent(lookupMrInput.trim())}`
+      );
+      const data = await res.json();
+      if (!res.ok || !data.patient) {
+        setSelectedPatientId(null);
+        setIsExistingPatient(false);
+        setLookupMessage(data.error || "No patient found for this doctor and MR.");
         return;
       }
+      populatePatientData(data.patient as PatientResult);
+      setLookupMrInput(data.patient.mrNumber || lookupMrInput.trim());
+      setLookupMessage(
+        `Loaded ${data.patient.firstName} ${data.patient.lastName} (MR ${data.patient.mrNumber})`
+      );
+    } catch (err) {
+      console.error("Admission MR lookup failed:", err);
+      setLookupMessage("Lookup failed. Please try again.");
+    } finally {
+      setIsLookingUpPatient(false);
+    }
+  };
 
-      setIsSearching(true);
-      try {
-        const res = await fetch(`/api/patients?search=${encodeURIComponent(patientSearch.trim())}&limit=6`);
-        const json = await res.json();
-        if (res.ok && Array.isArray(json.patients)) {
-          setSearchResults(json.patients);
-        }
-      } catch (err) {
-        console.error("Search failed:", err);
-      } finally {
-        setIsSearching(false);
-      }
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [patientSearch]);
-
-  // Clear patient link and reset to fresh walk-in patient form
-  const handleClearPatientLink = () => {
+  // Clear linked patient — admissions never create a new MR
+  const clearLookedUpPatient = (options?: { wipeMr?: boolean; wipeDoctor?: boolean }) => {
     setSelectedPatientId(null);
     setIsExistingPatient(false);
-    setPatientSearch("");
-    setSearchResults([]);
+    if (options?.wipeMr !== false) setLookupMrInput("");
+    if (options?.wipeDoctor) setMrIssuingDoctorId("");
+    setLookupMessage(null);
+    setMrNumber("");
     setPatientName("");
     setFatherHusbandName("");
     setRelationType("Father");
@@ -416,12 +386,22 @@ export default function AdmissionsClient({
     setPhone("");
     setCnic("");
     setAllergies("");
-    fetchNextMRNumber();
+  };
+
+  const handleClearPatientLink = () => {
+    clearLookedUpPatient({ wipeMr: true, wipeDoctor: false });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    if (!selectedPatientId) {
+      setErrorMessage(
+        "Look up an existing patient with MR-issuing doctor + MR number before admitting. Register new patients via OPD first."
+      );
+      return;
+    }
 
     // Validation
     if (!patientName.trim()) {
@@ -507,13 +487,10 @@ export default function AdmissionsClient({
         patientName: patientName.trim(),
         roomBedNo: admission.roomBedNo,
         admissionSource: admission.admissionSource,
-        mrNumber: mrNumber || autoMrNumber,
+        mrNumber: mrNumber,
         fee: admissionFee ? Number(admissionFee) : 0,
       });
 
-      // Refresh next MR / IPD previews and rooms
-      fetchNextMRNumber();
-      fetchNextIpdNumber();
       fetchAvailableRooms();
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "Error creating admission");
@@ -525,6 +502,7 @@ export default function AdmissionsClient({
   const handleResetForm = () => {
     setSuccessData(null);
     handleClearPatientLink();
+    setMrIssuingDoctorId("");
     setSelectedRoomId("");
     setSelectedBedId("");
     setRoomBedNo("");
@@ -551,7 +529,6 @@ export default function AdmissionsClient({
     setTreatmentPlan("");
     setAdmissionSource("IPD");
     fetchAvailableRooms();
-    fetchNextIpdNumber();
   };
 
   return (
@@ -660,20 +637,14 @@ export default function AdmissionsClient({
       )}
 
       {!successData && (
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Quick-Search Existing Registered Patient Box (Optional) */}
-          <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div>
-                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                  <Search className="w-3.5 h-3.5 text-teal-700" />
-                  <span>Quick Search Registered Patient (Optional)</span>
-                </span>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  If the patient is already registered, search by MR#, CNIC, Name, or Phone to auto-populate the form.
-                </p>
-              </div>
-
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* 1. Doctor & Patient Identification */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-2">
+              <span className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-[11px] font-bold">1</span>
+                Doctor &amp; Patient Identification
+              </span>
               {isExistingPatient && (
                 <button
                   type="button"
@@ -681,136 +652,104 @@ export default function AdmissionsClient({
                   className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-lg transition self-start sm:self-auto"
                 >
                   <XCircle className="w-3.5 h-3.5" />
-                  <span>Clear / New Walk-In Patient</span>
+                  <span>Clear</span>
                 </button>
               )}
             </div>
+            <p className="text-[11px] text-slate-500">
+              Look up by MR-issuing doctor + MR. New patients must be registered via OPD first.
+            </p>
 
-            {!isExistingPatient ? (
-              <div className="relative">
-                <input
-                  type="text"
-                  value={patientSearch}
-                  onChange={(e) => setPatientSearch(e.target.value)}
-                  placeholder="Type MR number, CNIC, patient name, or contact number..."
-                  className="w-full text-xs bg-white border border-slate-300 rounded-xl px-4 py-2.5 pl-10 focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 transition shadow-2xs"
-                />
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+            <div className="grid grid-cols-1 sm:grid-cols-[1.2fr_1fr_auto] gap-2">
+              <select
+                value={mrIssuingDoctorId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  clearLookedUpPatient({ wipeMr: false, wipeDoctor: false });
+                  setMrIssuingDoctorId(next);
+                }}
+                className="w-full text-xs bg-white border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600"
+              >
+                <option value="">
+                  {isLoadingDoctors ? "Loading doctors..." : "Select doctor"}
+                </option>
+                {doctors.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    Dr. {d.firstName} {d.lastName}
+                    {d.specialization ? ` — ${d.specialization}` : ""}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={lookupMrInput}
+                onChange={(e) => {
+                  setLookupMrInput(e.target.value);
+                  clearLookedUpPatient({ wipeMr: false, wipeDoctor: false });
+                  setLookupMrInput(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleDoctorMrLookup();
+                  }
+                }}
+                placeholder="MR e.g. 000001/026"
+                className="w-full text-xs font-mono bg-white border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600"
+              />
+              <button
+                type="button"
+                onClick={() => void handleDoctorMrLookup()}
+                disabled={isLookingUpPatient}
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 px-4 py-2.5 rounded-xl transition"
+              >
+                <Search className="w-3.5 h-3.5" />
+                {isLookingUpPatient ? "Looking up..." : "Lookup"}
+              </button>
+            </div>
 
-                {isSearching && (
-                  <p className="text-[11px] text-slate-500 italic py-1.5 text-center">
-                    Searching registered patient directory...
-                  </p>
-                )}
-
-                {!isSearching && searchResults.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-20 divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-56 overflow-y-auto bg-white shadow-lg">
-                    {searchResults.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          populatePatientData(p);
-                          setSearchResults([]);
-                          setPatientSearch("");
-                        }}
-                        className="w-full text-left p-3 hover:bg-teal-50/70 transition flex items-center justify-between"
-                      >
-                        <div>
-                          <p className="text-xs font-bold text-slate-900">
-                            {p.firstName} {p.lastName}
-                          </p>
-                          <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                            MR: {p.mrNumber || p.patientNumber} • Phone: {p.phone} • CNIC: {p.cnic || "N/A"}
-                          </p>
-                        </div>
-                        <span className="text-xs font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-md border border-teal-200">
-                          Auto-Fill Form
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="bg-teal-50/80 border border-teal-200 rounded-xl p-3 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-teal-700 text-white font-bold flex items-center justify-center text-xs">
-                    <User className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-teal-950">
-                      Linked to Existing Record: {patientName}
-                    </span>
-                    <span className="text-[11px] text-teal-700 block font-mono">
-                      M.R. No: {mrNumber} • ID: {selectedPatientId?.substring(0, 8)}...
-                    </span>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded uppercase">
-                  Existing Registered Patient
-                </span>
-              </div>
+            {lookupMessage && (
+              <p
+                className={`text-[11px] font-medium ${
+                  isExistingPatient ? "text-teal-700" : "text-rose-700"
+                }`}
+              >
+                {lookupMessage}
+              </p>
             )}
-          </div>
 
-          {/* SECTION 1: PATIENT INFORMATION */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <span className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                <User className="w-4 h-4 text-teal-700" />
-                <span>1. Patient Information</span>
+            {isExistingPatient && (
+            <div className="space-y-4 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-teal-800 uppercase tracking-wider">
+                Identified Patient (read-only)
               </span>
-              <span className="text-[11px] font-medium text-slate-400">
-                {isExistingPatient ? "Loaded from Patient Registry" : "New Patient / Direct Walk-In"}
+              <span className="text-[10px] font-mono font-bold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
+                MR {mrNumber}
               </span>
             </div>
 
-            {nextIpdPreview && (
-              <div className="rounded-xl border border-teal-200 bg-teal-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700 block">
-                    Next Available IPD Number
-                  </span>
-                  <span className="text-lg font-black font-mono text-teal-950 tracking-tight">
-                    {nextIpdPreview}
-                  </span>
-                </div>
-                <span className="text-[10px] text-teal-800/80 max-w-xs">
-                  Assigned automatically on confirm. Independent of OPD / USG / XR / LAB sequences.
-                </span>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 text-xs">
-              {/* 1. M.R. No (auto for walk-in; permanent patient identity — not admission ID) */}
+              {/* 1. M.R. No — reused from OPD registration; never generated here */}
               <div className="sm:col-span-1">
                 <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1 flex items-center justify-between">
                   <span>M.R. No</span>
-                  <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
-                    isExistingPatient ? "bg-slate-200 text-slate-700" : "bg-teal-100 text-teal-800"
-                  }`}>
-                    {isExistingPatient ? "Linked" : "Auto"}
+                  <span className="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase bg-slate-200 text-slate-700">
+                    Linked
                   </span>
                 </label>
                 <div className="relative">
                   <input
                     type="text"
                     readOnly
-                    value={mrNumber || autoMrNumber}
-                    placeholder="Auto-assigned"
+                    value={mrNumber}
+                    placeholder="Look up patient first"
                     className="w-full text-xs font-mono font-bold rounded-xl p-2.5 border text-teal-950 bg-slate-100 border-slate-300 cursor-not-allowed"
-                    title={
-                      isExistingPatient
-                        ? "Loaded from patient record"
-                        : "Auto-generated permanent MR for new patients"
-                    }
+                    title="Loaded from patient record via doctor + MR lookup"
                   />
                 </div>
                 <span className="text-[10px] text-slate-400 mt-1 block">
-                  {isExistingPatient
-                    ? "Loaded from registered patient record."
-                    : "Permanent patient MR (auto). Admission ID is the IPD number above."}
+                  Same MR used for OPD, tests, admission, and discharge.
                 </span>
               </div>
 
@@ -952,20 +891,20 @@ export default function AdmissionsClient({
                   placeholder="Residential address, city, area"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className={`w-full text-xs border border-slate-300 rounded-xl p-2.5 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 ${
-                    isExistingPatient ? "bg-slate-100 text-slate-700 cursor-not-allowed" : "bg-white text-black"
-                  }`}
+                  className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-slate-100 text-slate-700 cursor-not-allowed"
                 />
               </div>
             </div>
+            </div>
+            )}
           </div>
 
           {/* SECTION 2: ADMISSION & WARD INFORMATION */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <span className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                <BedDouble className="w-4 h-4 text-teal-700" />
-                <span>2. Inpatient Admission Details</span>
+                <span className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center text-[11px] font-bold">2</span>
+                <span>Inpatient Admission Details</span>
               </span>
               <span className="text-[11px] font-medium text-slate-400">
                 Department Visibility & Ward Assignment

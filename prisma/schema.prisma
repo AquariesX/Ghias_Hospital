@@ -245,6 +245,7 @@ model Doctor {
   prescriptions     Prescription[]
   referrals         PatientReferral[]
   deathCertificates DeathCertificate[]
+  mrIssuedPatients  Patient[]          @relation("MrIssuingDoctor")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -286,8 +287,10 @@ model Staff {
 /// Registered hospital patients with demographics and medical metadata
 model Patient {
   id                String        @id @default(uuid())
-  mrNumber          String?       @unique // e.g. "MR-000123"
-  patientNumber     String        @unique // e.g. "PAT-000001"
+  /// Doctor-scoped MR: "000001/026". Legacy global values: "MR-000123".
+  /// Uniqueness is (mrIssuingDoctorId, mrNumber) — not global alone.
+  mrNumber          String?
+  patientNumber     String        @unique // e.g. "P-000001"
   firstName         String
   lastName          String
   gender            Gender
@@ -311,6 +314,14 @@ model Patient {
   emergencyContactPhone    String
   emergencyContactRelation String?
 
+  /// Doctor who originally issued this patient's MR (permanent association).
+  /// Null for legacy rows pending review, or self-referred walk-ins without MR.
+  mrIssuingDoctorId String?
+  mrIssuingDoctor   Doctor? @relation("MrIssuingDoctor", fields: [mrIssuingDoctorId], references: [id], onDelete: SetNull)
+
+  /// When true, MR-issuing doctor could not be determined for a legacy record.
+  mrDoctorReviewRequired Boolean @default(false)
+
   appointments             Appointment[]
   admissions               Admission[]
   consultations            Consultation[]
@@ -326,11 +337,14 @@ model Patient {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([mrIssuingDoctorId, mrNumber])
   @@index([mrNumber])
+  @@index([mrIssuingDoctorId])
   @@index([patientNumber])
   @@index([cnic])
   @@index([phone])
   @@index([status])
+  @@index([mrDoctorReviewRequired])
 }
 
 /// Patient clinical consultation appointments
@@ -347,11 +361,15 @@ model Appointment {
   patientId String
   patient   Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
 
-  doctorId String
-  doctor   Doctor @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  /// Null for self-referred diagnostic appointments (no attending/referral doctor).
+  doctorId String?
+  doctor   Doctor? @relation(fields: [doctorId], references: [id], onDelete: SetNull)
 
   departmentId String
   department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  /// True when investigation was booked without a referring doctor (Appointment Test → Self).
+  isSelfReferred Boolean @default(false)
 
   appointmentType AppointmentType   @default(REGULAR)
   appointmentDate DateTime          @db.Date

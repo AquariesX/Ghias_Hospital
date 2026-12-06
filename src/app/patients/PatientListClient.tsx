@@ -406,7 +406,7 @@ export default function PatientListClient({ userRole }: { userRole: string }) {
                         <tr key={apt.id} className="hover:bg-teal-50/30 transition">
                           <td className="py-3.5 px-4 font-mono font-bold text-teal-800">
                             <Link href={`/patients/${apt.patient.id}`} className="hover:underline">
-                              {apt.patient.mrNumber || apt.patient.patientNumber}
+                              {apt.patient.mrNumber || "—"}
                             </Link>
                           </td>
                           <td className="py-3.5 px-4 font-semibold text-slate-900">
@@ -607,7 +607,7 @@ export default function PatientListClient({ userRole }: { userRole: string }) {
                     <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                       <th className="py-3.5 px-4">MR Number</th>
                       <th className="py-3.5 px-4">Patient Name</th>
-                      <th className="py-3.5 px-4">IPD #</th>
+                      <th className="py-3.5 px-4">Admission</th>
                       <th className="py-3.5 px-4">Admission Date</th>
                       <th className="py-3.5 px-4">Assigned Doctor</th>
                       <th className="py-3.5 px-4">Ward / Bed</th>
@@ -621,7 +621,7 @@ export default function PatientListClient({ userRole }: { userRole: string }) {
                       <tr key={adm.id} className="hover:bg-teal-50/30 transition">
                         <td className="py-3.5 px-4 font-mono font-bold text-teal-800">
                           <Link href={`/patients/${adm.patient.id}`} className="hover:underline">
-                            {adm.patient.mrNumber || adm.patient.patientNumber}
+                            {adm.patient.mrNumber || "—"}
                           </Link>
                         </td>
                         <td className="py-3.5 px-4 font-semibold text-slate-900">

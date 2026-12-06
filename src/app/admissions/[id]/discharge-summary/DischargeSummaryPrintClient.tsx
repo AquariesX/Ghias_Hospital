@@ -122,7 +122,10 @@ export default function DischargeSummaryPrintClient({
               Discharge Summary Card
             </span>
             <p className="text-[11px] font-mono text-slate-500 mt-1">
-              IPD #: <span className="font-bold text-slate-800">{admission.admissionNumber}</span>
+              MR:{" "}
+              <span className="font-bold text-slate-800">
+                {admission.patient.mrNumber || "—"}
+              </span>
             </p>
           </div>
         </div>
@@ -135,7 +138,7 @@ export default function DischargeSummaryPrintClient({
               {admission.patient.firstName} {admission.patient.lastName}
             </p>
             <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-              MR: {admission.patient.mrNumber || admission.patient.patientNumber}
+              MR: {admission.patient.mrNumber || "—"}
             </p>
           </div>
 

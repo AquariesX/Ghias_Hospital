@@ -179,7 +179,7 @@ const navGroups: NavGroup[] = [
   {
     label: "Hospital Management",
     items: [
-      { label: "Appointments (OPD)", href: "/appointments", icon: <AppointmentIcon /> },
+      { label: "Appointments", href: "/appointments", icon: <AppointmentIcon /> },
       { label: "Admit Patient", href: "/admissions", icon: <BedIcon /> },
       { label: "Discharge Form", href: "/reception/discharge", icon: <BedIcon /> },
       { label: "Referral Form", href: "/reception/referral", icon: <ReportIcon /> },

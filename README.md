@@ -48,16 +48,17 @@ Designed specifically for healthcare practices and hospitals operating with bili
 ## 🚀 Key Features
 
 ### 1. Reception & Patient Registration
-- **Unique Patient Identification**: Automatic generation of Medical Record Numbers (`MR-XXXXXX`) and Patient Identifiers (`PAT-XXXXXX`).
+- **Doctor-Scoped MR Numbers**: New patients registered through OPD receive an MR like `000001/026`, unique per issuing doctor, with annual reset (Asia/Karachi). The MR is the only visible patient identifier across slips, admissions, and reports.
 - **Comprehensive Demographic Profiles**: Full patient demographics, CNIC (`37405-XXXXXXX-X`), Guardian/Spouse relationships (`S/o`, `D/o`, `W/o`), blood group, address, and primary emergency contacts.
 - **Duplicate Prevention**: Multi-layered real-time duplicate checks matching against CNIC, phone number, and name combinations to avoid duplicate files.
 - **Longitudinal Patient Timeline**: Centralized event timeline recording registrations, vitals, admissions, consultations, and discharges.
 
 ### 2. OPD & Appointment Scheduling
-- **Daily Token System**: Sequential daily queue tokens (reset daily per doctor/department) with live queue status monitoring.
+- **Two Booking Modes**: **OPD** (doctor consultation) and **Appointment Test** (Ultrasound / X-Ray / Lab), including a **Self** referral path that prints `SELF` without allocating an MR.
+- **Daily Token System**: Sequential daily queue tokens (reset daily per doctor) with live queue status monitoring.
 - **Appointment Types**: Regular consultations, follow-ups, and urgent/emergency walk-ins.
 - **Consultation Fee Snapshots**: Doctor fees are locked at the time of appointment booking to preserve historical accounting accuracy.
-- **Printable Slips**: Dedicated thermal receipt slips (80mm) and formal A4 OPD appointment and prescription slips with barcode/QR placeholders.
+- **Printable Slips**: Dedicated thermal receipt slips (80mm) and formal A4 OPD appointment and prescription slips showing MR (or `SELF`) and the MR-issuing doctor.
 
 ### 3. Doctor Portal & Clinical Consultations
 - **Live Consultation Queue**: Real-time patient queue view (Scheduled $\rightarrow$ Waiting $\rightarrow$ In Consultation $\rightarrow$ Completed / Cancelled / No-Show).
@@ -77,7 +78,7 @@ Designed specifically for healthcare practices and hospitals operating with bili
 - **Direct Emergency Admissions & Discharges**: Seamless transition from ER triage into IPD ward admission or emergency discharge documentation.
 
 ### 6. Inpatient (IPD) & Bed Allocation
-- **Admission Workflows (`ADM-XXXXXX`)**: Admission origin tracking (OPD, Emergency, IPD transfer), admitting consultant assignment, and baseline admission vitals.
+- **Admission Workflows**: Look up the patient by MR-issuing doctor + MR number (no new MR on admit). Internal admission IDs remain for tracking; patient-facing documents reuse the same MR.
 - **Room & Bed Management**: Real-time room and ward management with status tracking: `FREE`, `SCHEDULED`, and `OCCUPIED`.
 - **Inpatient Care Management**: Daily clinical ward rounds, dietary advice, operative notes, and treatment plan updates.
 - **Comprehensive Discharge Workflows**: Detailed discharge summaries, discharge medications, follow-up scheduling, condition evaluation (`Satisfactory`, `Fair`, `Poor`), and LAMA (Leave Against Medical Advice) management.
@@ -225,70 +226,88 @@ ghias_hospital/
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/your-org/ghias_hospital.git
-   cd ghias_hospital
+   git clone https://github.com/AquariesX/Ghias_Hospital.git
+   cd Ghias_Hospital
    ```
 
-2. **Install project dependencies**:
+2. **Install project dependencies** (also runs `prisma generate` via `postinstall`):
    ```bash
    npm install
    ```
 
 3. **Configure Environment Variables**:
-   Copy `.env.example` to `.env`:
    ```bash
+   # Windows (PowerShell)
+   Copy-Item .env.example .env
+
+   # macOS / Linux
    cp .env.example .env
    ```
-   Open `.env` and fill in your PostgreSQL connection string and secrets:
+   Edit `.env` and set at least:
    ```env
-   # PostgreSQL database connection string
-   DATABASE_URL="postgresql://postgres:your_password@localhost:5432/ghias_hospital?schema=public"
-
-   # Authentication Secrets
-   JWT_SECRET="replace-with-a-secure-random-256-bit-string-for-production"
+   DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/ghias_hospital?schema=public"
+   JWT_SECRET="replace-with-a-long-random-secret"
    COOKIE_NAME="gias_auth_token"
    NODE_ENV="development"
    ```
-
-### Database Migration & Seeding
-
-1. **Generate the Prisma Client**:
-   ```bash
-   npx prisma generate
+   Create the empty PostgreSQL database first if needed:
+   ```sql
+   CREATE DATABASE ghias_hospital;
    ```
 
-2. **Push the schema to your PostgreSQL database**:
-   ```bash
-   npx prisma db push
-   ```
+### Database Setup (Fresh Laptop)
 
-3. **Seed initial users and accounts**:
-   ```bash
-   npm run seed
-   # or run directly:
-   npx tsx prisma/seed.ts
-   ```
+One-shot setup (generate client → sync schema → ensure recent columns → seed):
 
-4. *(Optional)* **Seed rooms and inpatient beds**:
-   ```bash
-   npx tsx scripts/seed-rooms-beds.ts
-   ```
+```bash
+npm run db:setup
+```
+
+Or step-by-step:
+
+```bash
+npx prisma generate
+npx prisma db push
+npm run db:ensure
+npm run seed
+```
+
+Optional inpatient rooms/beds:
+
+```bash
+npx tsx scripts/seed-rooms-beds.ts
+```
+
+### Updating an Existing Database (After `git pull`)
+
+**Do not reset or drop your database.** After pulling new code:
+
+```bash
+npm install
+npx prisma generate
+npx prisma db push
+npm run db:ensure
+npm run seed
+```
+
+`db:ensure` is non-destructive — it adds missing columns/tables/indexes for doctor-scoped MR numbers (`000001/026` per doctor), lab/imaging catalogs, optional self-referred appointments, and doctor token uniqueness. Legacy patients without an MR-issuing doctor are flagged (`mrDoctorReviewRequired`) for manual review — they are never auto-merged.
+
+If appointment booking still fails with a schema message, restart the dev server after the commands above.
 
 ### Running the Application
 
-1. **Start the development server**:
-   ```bash
-   npm run dev
-   ```
+```bash
+npm run dev
+```
 
-2. **Open in browser**:
-   Navigate to [http://localhost:3000](http://localhost:3000). You will be automatically redirected to `/login`. Sign in using any of the [Default Seed Accounts](#-default-seed-accounts).
+Open [http://localhost:3000](http://localhost:3000) and sign in with a [Default Seed Account](#-default-seed-accounts).
 
-3. **Building for Production**:
-   ```bash
-   npm run build
-   npm run start
-   ```
+Production build:
+
+```bash
+npm run build
+npm run start
+```
 
 ---
 
@@ -315,6 +334,9 @@ npx tsx scripts/verify-staff-phase6.ts
 # Test bed occupancy and discharge workflows
 npx tsx scripts/test-discharge-workflow.ts
 npx tsx scripts/test-room-bed-workflow.ts
+
+# Verify doctor-scoped MR allocation, year reset, and independent sequences
+npx tsx scripts/smoke-doctor-mr.ts
 ```
 
 ---
@@ -324,9 +346,11 @@ npx tsx scripts/test-room-bed-workflow.ts
 | Variable | Required | Default | Description |
 | :--- | :---: | :--- | :--- |
 | `DATABASE_URL` | **Yes** | — | PostgreSQL connection string including user, password, host, port, database, and schema. |
-| `JWT_SECRET` | **Yes** | *fallback dev secret* | Cryptographic key used to sign and verify JWT authentication cookies. Use a high-entropy string in production. |
+| `JWT_SECRET` | **Yes** | — | Cryptographic key used to sign and verify JWT authentication cookies. Use a high-entropy string in production. |
 | `COOKIE_NAME` | No | `gias_auth_token` | Name of the HTTP cookie storing the user session token. |
 | `NODE_ENV` | No | `development` | Deployment environment (`development` or `production`). |
+| `SEED_RESET_PASSWORDS` | No | `false` | When `true`, seed reapplies default passwords. Leave unset/false so customized passwords are preserved. |
+| `SEED_DEMO_DATA` | No | `true` | When not `false`, seed may create a demo doctor on an empty doctor table. |
 
 ---
 

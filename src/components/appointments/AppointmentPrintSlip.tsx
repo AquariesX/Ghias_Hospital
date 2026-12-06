@@ -159,10 +159,10 @@ export default function AppointmentPrintSlip({
       data={{
         tokenNumber: data.tokenNumber,
         slipNumber:
-          data.serviceRecordNumber ||
+          data.mrNumber ||
           data.appointmentNumber ||
           data.tokenNumber,
-        mrNumber: data.mrNumber || data.patientNumber || "---",
+        mrNumber: data.mrNumber || "---",
         dateTime: data.createdAt || (data.appointmentDate ? `${data.appointmentDate} ${data.appointmentTime || ""}` : new Date()),
         doctorName: data.doctorName,
         patientName: data.patientName,

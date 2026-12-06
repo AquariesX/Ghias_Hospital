@@ -290,9 +290,13 @@ export async function GET(request: NextRequest) {
           patientId: apt.patient.id,
           patientName: `${apt.patient.firstName} ${apt.patient.lastName}`,
           patientPhone: apt.patient.phone,
-          mrNumber: apt.mrNumber || apt.patient.mrNumber || apt.patient.patientNumber,
-          doctorId: apt.doctor.id,
-          doctorName: `Dr. ${apt.doctor.firstName} ${apt.doctor.lastName}`,
+          mrNumber: apt.isSelfReferred
+            ? "SELF"
+            : apt.mrNumber || apt.patient.mrNumber || "—",
+          doctorId: apt.doctor?.id || null,
+          doctorName: apt.doctor
+            ? `Dr. ${apt.doctor.firstName} ${apt.doctor.lastName}`
+            : "SELF",
           departmentName: serviceCat === "OPD" ? apt.department.name : (serviceCat === "LAB_TEST" ? "Pathology / Lab" : "Radiology & Imaging"),
           amount: Number(apt.consultationFee || 0),
           status: apt.status,
@@ -329,7 +333,7 @@ export async function GET(request: NextRequest) {
           patientId: adm.patient.id,
           patientName: `${adm.patient.firstName} ${adm.patient.lastName}`,
           patientPhone: adm.patient.phone,
-          mrNumber: adm.referenceNumber || adm.patient.mrNumber || adm.patient.patientNumber,
+          mrNumber: adm.patient.mrNumber || "—",
           doctorId: adm.doctor?.id,
           doctorName: adm.doctor ? `Dr. ${adm.doctor.firstName} ${adm.doctor.lastName}` : (adm.doctorName || "Attending Physician"),
           departmentName: adm.admissionSource === "EMERGENCY" ? "Emergency Ward" : "Inpatient Ward",

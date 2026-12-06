@@ -45,10 +45,11 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    // 2. Query OPD Clinic Appointments for Today
+    // 2. Query OPD Clinic Appointments for Today (exclude investigation bookings)
     const appointmentWhere: Record<string, unknown> = {
       appointmentDate: { gte: todayStart, lte: todayEnd },
       isEmergency: false,
+      AND: [{ OR: [{ serviceCategory: "OPD" }, { serviceCategory: null }] }],
     };
 
     if (statusParam && Object.values(AppointmentStatus).includes(statusParam as AppointmentStatus)) {
@@ -56,13 +57,15 @@ export async function GET(request: NextRequest) {
     }
 
     if (searchParam) {
-      appointmentWhere.OR = [
-        { patient: { firstName: { contains: searchParam, mode: "insensitive" } } },
-        { patient: { lastName: { contains: searchParam, mode: "insensitive" } } },
-        { patient: { mrNumber: { contains: searchParam, mode: "insensitive" } } },
-        { patient: { patientNumber: { contains: searchParam, mode: "insensitive" } } },
-        { appointmentNumber: { contains: searchParam, mode: "insensitive" } },
-      ];
+      (appointmentWhere.AND as Record<string, unknown>[]).push({
+        OR: [
+          { patient: { firstName: { contains: searchParam, mode: "insensitive" } } },
+          { patient: { lastName: { contains: searchParam, mode: "insensitive" } } },
+          { patient: { mrNumber: { contains: searchParam, mode: "insensitive" } } },
+          { patient: { patientNumber: { contains: searchParam, mode: "insensitive" } } },
+          { appointmentNumber: { contains: searchParam, mode: "insensitive" } },
+        ],
+      });
     }
 
     const [admissions, appointments] = await Promise.all([

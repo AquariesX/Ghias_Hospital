@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
     const cleanMrNumber = body.mrNumber.trim();
 
     // Check MR Number duplicate
-    const existingMR = await prisma.patient.findUnique({
+    const existingMR = await prisma.patient.findFirst({
       where: { mrNumber: cleanMrNumber },
       select: { id: true, patientNumber: true },
     });

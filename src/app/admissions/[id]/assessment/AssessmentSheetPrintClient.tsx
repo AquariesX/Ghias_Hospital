@@ -84,7 +84,7 @@ export default function AssessmentSheetPrintClient({
 
   const patient = admission.patient;
   const patientFullName = `${patient.firstName} ${patient.lastName}`.trim();
-  const mrNumber = patient.mrNumber || patient.patientNumber;
+  const mrNumber = patient.mrNumber || "—";
   const doctorName =
     admission.doctorName ||
     (admission.doctor ? `Dr. ${admission.doctor.firstName} ${admission.doctor.lastName}` : "Attending Physician");
@@ -180,8 +180,12 @@ export default function AssessmentSheetPrintClient({
                 <span className="font-mono font-bold text-sm">{mrNumber}</span>
               </div>
               <div className="col-span-3 p-1.5 font-sans">
-                <span className="font-bold uppercase tracking-wider text-[11px]">IPD #: </span>
-                <span className="font-mono font-bold">{admission.admissionNumber}</span>
+                <span className="font-bold uppercase tracking-wider text-[11px]">Doctor: </span>
+                <span className="font-bold">
+                  {admission.doctor
+                    ? `Dr. ${admission.doctor.firstName} ${admission.doctor.lastName}`
+                    : "—"}
+                </span>
               </div>
               <div className="col-span-3 p-1.5 font-sans">
                 <span className="font-bold uppercase tracking-wider text-[11px]">Ward/Bed: </span>

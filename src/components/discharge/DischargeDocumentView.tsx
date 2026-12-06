@@ -165,8 +165,10 @@ export default function DischargeDocumentView({
                   <span className="font-mono font-black text-slate-950">{patient.mrNumber}</span>
                 </div>
                 <div className="col-span-4 border-r border-slate-900 px-2 py-1 flex items-center gap-1.5">
-                  <span className="font-bold text-slate-700">IPD #:</span>
-                  <span className="font-mono font-black text-slate-950">{admission.admissionNumber}</span>
+                  <span className="font-bold text-slate-700">Doctor:</span>
+                  <span className="font-bold text-slate-950">
+                    {doctor?.fullName || "—"}
+                  </span>
                 </div>
                 <div className="col-span-4 px-2 py-1 flex items-center gap-1.5">
                   <span className="font-bold text-slate-700">Date:</span>

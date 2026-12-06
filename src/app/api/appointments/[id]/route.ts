@@ -204,16 +204,20 @@ export async function PATCH(
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      // Moving to a different calendar day → new per-doctor daily token for that day
+      // Moving to a different calendar day → new per-doctor daily token (OPD only)
       if (appointmentDate) {
         const newDate = updateData.appointmentDate as Date;
         const existingDateKey = existing.appointmentDate.toISOString().slice(0, 10);
+        const isOpd =
+          !existing.serviceCategory || existing.serviceCategory === "OPD";
         if (existingDateKey !== appointmentDate) {
-          updateData.tokenNumber = await allocateNextDoctorDailyToken(
-            tx,
-            existing.doctorId,
-            newDate
-          );
+          if (isOpd && existing.doctorId) {
+            updateData.tokenNumber = await allocateNextDoctorDailyToken(
+              tx,
+              existing.doctorId,
+              newDate
+            );
+          }
         }
       }
 
@@ -237,8 +241,13 @@ export async function PATCH(
                 ? "APPOINTMENT_CANCELLED"
                 : "APPOINTMENT_UPDATED",
             title: `Appointment Status: ${status}`,
-            description: `Appointment ${existing.appointmentNumber} with Dr. ${existing.doctor.firstName} ${existing.doctor.lastName} changed status to ${status}.${cancellationReason ? ` Reason: ${cancellationReason}` : ""
-              }`,
+            description: `Appointment ${existing.appointmentNumber} with ${
+              existing.doctor
+                ? `Dr. ${existing.doctor.firstName} ${existing.doctor.lastName}`
+                : "SELF"
+            } changed status to ${status}.${
+              cancellationReason ? ` Reason: ${cancellationReason}` : ""
+            }`,
             entityId: existing.id,
             performerName: `${user.firstName} ${user.lastName}`,
             performerRole: user.role,

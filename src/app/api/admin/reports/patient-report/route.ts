@@ -152,7 +152,9 @@ export async function GET(request: NextRequest) {
           ? {
               number: lastApt.appointmentNumber,
               date: lastApt.appointmentDate.toISOString().split("T")[0],
-              doctor: `Dr. ${lastApt.doctor.firstName} ${lastApt.doctor.lastName}`,
+              doctor: lastApt.doctor
+                ? `Dr. ${lastApt.doctor.firstName} ${lastApt.doctor.lastName}`
+                : "SELF",
               department: lastApt.department.name,
             }
           : null,

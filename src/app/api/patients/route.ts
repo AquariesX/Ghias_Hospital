@@ -184,7 +184,7 @@ export async function POST(request: NextRequest) {
 
     // Validate manual MR Number uniqueness
     const cleanMrNumber = val.mrNumber.trim();
-    const existingWithMr = await prisma.patient.findUnique({
+    const existingWithMr = await prisma.patient.findFirst({
       where: { mrNumber: cleanMrNumber },
       select: { id: true, patientNumber: true, firstName: true, lastName: true },
     });

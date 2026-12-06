@@ -4,9 +4,20 @@ import prisma from "../src/lib/prisma";
 import { hashPassword } from "../src/lib/password";
 import { ensureDefaultLabTests } from "../src/lib/lab-tests";
 import { ensureDefaultImagingTests } from "../src/lib/imaging-tests";
+import { ensureDefaultOpdDepartment } from "../src/lib/department-defaults";
+
+/**
+ * Development seed accounts. Passwords are applied only on first create,
+ * or when SEED_RESET_PASSWORDS=true (never overwrite customized passwords by default).
+ */
+const RESET_PASSWORDS = process.env.SEED_RESET_PASSWORDS === "true";
+const SEED_DEMO_DATA = process.env.SEED_DEMO_DATA !== "false";
 
 async function main() {
-  console.log("🌱 Seeding GIAS Hospital initial user accounts...");
+  console.log("🌱 Seeding Ghias Hospital reference data...");
+  console.log(
+    `   SEED_RESET_PASSWORDS=${RESET_PASSWORDS}  SEED_DEMO_DATA=${SEED_DEMO_DATA}`
+  );
 
   const adminPasswordHash = await hashPassword("Admin@1234");
   const doctorPasswordHash = await hashPassword("Doctor@1234");
@@ -68,39 +79,82 @@ async function main() {
   ];
 
   for (const u of seedUsers) {
-    const user = await prisma.user.upsert({
+    const existing = await prisma.user.findUnique({ where: { email: u.email } });
+    if (!existing) {
+      const user = await prisma.user.create({ data: u });
+      console.log(`✅ Created user: ${user.email} (${user.role})`);
+      continue;
+    }
+
+    await prisma.user.update({
       where: { email: u.email },
-      update: {
+      data: {
         username: u.username,
-        passwordHash: u.passwordHash,
         firstName: u.firstName,
         lastName: u.lastName,
         role: u.role,
         status: u.status,
         permissions: u.permissions,
+        ...(RESET_PASSWORDS ? { passwordHash: u.passwordHash } : {}),
       },
-      create: u,
     });
-    console.log(`✅ Seeded user: ${user.email} (${user.role})`);
+    console.log(
+      `✅ Ensured user: ${u.email} (${u.role})${
+        RESET_PASSWORDS ? " [password reset]" : ""
+      }`
+    );
   }
 
-  // Also update existing accounts if present to have known passwords for development
-  const existingAdmin = await prisma.user.findUnique({ where: { email: "admin@giashospital.org" } });
-  if (existingAdmin) {
-    await prisma.user.update({
+  // Optional legacy account password reset only when explicitly requested
+  if (RESET_PASSWORDS) {
+    const legacyAdmin = await prisma.user.findUnique({
       where: { email: "admin@giashospital.org" },
-      data: { passwordHash: adminPasswordHash },
     });
-    console.log("✅ Updated admin@giashospital.org with development password (Admin@1234)");
+    if (legacyAdmin) {
+      await prisma.user.update({
+        where: { email: "admin@giashospital.org" },
+        data: { passwordHash: adminPasswordHash },
+      });
+      console.log("✅ Reset password for legacy admin@giashospital.org");
+    }
   }
 
-  const existingDoctor = await prisma.user.findUnique({ where: { email: "dr.ahmed@giashospital.org" } });
-  if (existingDoctor) {
-    await prisma.user.update({
-      where: { email: "dr.ahmed@giashospital.org" },
-      data: { passwordHash: doctorPasswordHash },
+  console.log("🏥 Ensuring default OPD department...");
+  const opd = await ensureDefaultOpdDepartment();
+  console.log(`✅ Department ready: ${opd.code} / ${opd.name}`);
+
+  // Demo doctor profile for fresh development databases only (never duplicates)
+  if (SEED_DEMO_DATA) {
+    const doctorUser = await prisma.user.findUnique({
+      where: { email: "doctor@gias-hospital.com" },
     });
-    console.log("✅ Updated dr.ahmed@giashospital.org with development password (Doctor@1234)");
+    const doctorCount = await prisma.doctor.count();
+    if (doctorUser && doctorCount === 0) {
+      const demo = await prisma.doctor.create({
+        data: {
+          doctorNumber: "DOC-00001",
+          firstName: "Tariq",
+          lastName: "Mahmood",
+          specialization: "General Medicine",
+          phone: "03001234567",
+          email: "doctor@gias-hospital.com",
+          qualifications: "MBBS",
+          consultationFee: 1500,
+          regularFee: 1500,
+          followUpFee: 800,
+          emergencyFee: 2500,
+          departmentId: opd.id,
+          userId: doctorUser.id,
+          status: "ACTIVE",
+          availability: "AVAILABLE",
+        },
+      });
+      console.log(`✅ Created demo doctor profile: ${demo.doctorNumber}`);
+    } else {
+      console.log(
+        `✓ Doctor profiles present (${doctorCount}) — skipping demo doctor create`
+      );
+    }
   }
 
   console.log("🧪 Seeding default laboratory test catalog...");
@@ -114,6 +168,9 @@ async function main() {
   console.log(`✅ Imaging catalog ready (${imagingCount} investigations)`);
 
   console.log("🎉 Seeding completed successfully!");
+  console.log(
+    "Note: Service/IPD annual counters are derived from existing records — seed never resets them."
+  );
 }
 
 main()

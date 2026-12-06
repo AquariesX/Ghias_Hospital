@@ -238,10 +238,12 @@ export async function GET(request: NextRequest) {
     // Doctor revenue & patient breakdown
     const doctorMap = new Map<string, { doctorName: string; specialization: string; appointmentCount: number; admissionCount: number; revenue: number }>();
     for (const apt of filteredAppointments) {
-      const docKey = apt.doctor.id;
+      const docKey = apt.doctor?.id || "SELF";
       const existing = doctorMap.get(docKey) || {
-        doctorName: `Dr. ${apt.doctor.firstName} ${apt.doctor.lastName}`,
-        specialization: apt.doctor.specialization,
+        doctorName: apt.doctor
+          ? `Dr. ${apt.doctor.firstName} ${apt.doctor.lastName}`
+          : "SELF",
+        specialization: apt.doctor?.specialization || "Self Referred",
         appointmentCount: 0,
         admissionCount: 0,
         revenue: 0,
@@ -380,8 +382,12 @@ export async function GET(request: NextRequest) {
             time: a.appointmentTime,
             patientName: `${a.patient.firstName} ${a.patient.lastName}`.trim(),
             contactNo: a.patient.phone || "0",
-            mrNumber: a.mrNumber || a.patient.mrNumber || a.patient.patientNumber || "—",
-            doctorName: `Dr. ${a.doctor.firstName} ${a.doctor.lastName}`.trim(),
+            mrNumber: a.isSelfReferred
+              ? "SELF"
+              : a.mrNumber || a.patient.mrNumber || "—",
+            doctorName: a.doctor
+              ? `Dr. ${a.doctor.firstName} ${a.doctor.lastName}`.trim()
+              : "SELF",
             departmentName: a.department.name,
             serviceCategory: service.category,
             serviceLabel: service.label,
@@ -404,7 +410,7 @@ export async function GET(request: NextRequest) {
             time: adm.admissionTime,
             patientName: `${adm.patient.firstName} ${adm.patient.lastName}`.trim(),
             contactNo: adm.patient.phone || "0",
-            mrNumber: adm.referenceNumber || adm.patient.mrNumber || adm.patient.patientNumber || "—",
+            mrNumber: adm.patient.mrNumber || "—",
             doctorName: adm.doctor ? `Dr. ${adm.doctor.firstName} ${adm.doctor.lastName}`.trim() : (adm.doctorName || "—"),
             departmentName: adm.bed ? `${adm.bed.room.roomNumber} - ${adm.bed.bedNumber}` : (adm.roomBedNo || "Inpatient"),
             serviceCategory: "ADMISSION",
@@ -419,7 +425,7 @@ export async function GET(request: NextRequest) {
           id: d.id,
           admissionNumber: d.admissionNumber,
           patientName: `${d.patient.firstName} ${d.patient.lastName}`,
-          mrNumber: d.referenceNumber || d.patient.mrNumber || d.patient.patientNumber,
+          mrNumber: d.patient.mrNumber || "—",
           doctorName: d.doctor ? `Dr. ${d.doctor.firstName} ${d.doctor.lastName}` : "—",
           condition: d.dischargeCondition,
           outcome: d.outcome,

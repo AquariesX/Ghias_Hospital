@@ -4,7 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 
 // Bump whenever Prisma models change so the hot-reload singleton is discarded.
-const SCHEMA_REVISION = "2026-12-06-v7-service-record-numbers";
+const SCHEMA_REVISION = "2026-12-07-v9-doctor-scoped-mr";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -12,9 +12,12 @@ const globalForPrisma = globalThis as unknown as {
   schemaRevision: string | undefined;
 };
 
-const connectionString =
-  process.env.DATABASE_URL ||
-  "postgresql://postgres:postgres@localhost:5432/gias_hospital_db?sslmode=disable";
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error(
+    "DATABASE_URL is not set. Copy .env.example to .env and configure your PostgreSQL connection."
+  );
+}
 
 function createPrismaClient(): PrismaClient {
   const pool =
