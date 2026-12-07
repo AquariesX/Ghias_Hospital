@@ -1,7 +1,13 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Printer, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import {
+  formatHospitalDateTime,
+  HOSPITAL_TIMEZONE,
+  karachiCalendarYear,
+} from "@/lib/record-year";
 
 interface DischargeSummaryPrintClientProps {
   admission: {
@@ -58,6 +64,14 @@ interface DischargeSummaryPrintClientProps {
 export default function DischargeSummaryPrintClient({
   admission,
 }: DischargeSummaryPrintClientProps) {
+  const [printedOn, setPrintedOn] = useState("");
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setPrintedOn(formatHospitalDateTime());
+    });
+  }, []);
+
   const handlePrint = () => {
     window.print();
   };
@@ -69,7 +83,15 @@ export default function DischargeSummaryPrintClient({
     : "N/A";
 
   const dob = new Date(admission.patient.dateOfBirth);
-  const ageYears = new Date().getFullYear() - dob.getFullYear();
+  const ageYears = karachiCalendarYear(admDate) - dob.getFullYear();
+
+  const formatFixedDate = (date: Date) =>
+    date.toLocaleDateString("en-GB", {
+      timeZone: HOSPITAL_TIMEZONE,
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
 
   // Pick discharge prescription items if available
   const dischargeRx = admission.prescriptions[0];
@@ -155,7 +177,7 @@ export default function DischargeSummaryPrintClient({
           <div>
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Admission Date / Bed</span>
             <p className="font-semibold text-slate-800 mt-0.5">
-              {admDate.toLocaleDateString()}
+              {formatFixedDate(admDate)}
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
               Ward/Bed: {admission.roomBedNo || "Not assigned"}
@@ -165,7 +187,7 @@ export default function DischargeSummaryPrintClient({
           <div>
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Discharge Date &amp; Stay</span>
             <p className="font-semibold text-slate-800 mt-0.5">
-              {disDate ? disDate.toLocaleDateString() : "Pending"}
+              {disDate ? formatFixedDate(disDate) : "Pending"}
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
               Duration: {daysStay} day{daysStay !== 1 ? "s" : ""}
@@ -322,7 +344,7 @@ export default function DischargeSummaryPrintClient({
         {/* Print Footer */}
         <div className="pt-4 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between print:pt-2">
           <span>GIAS Hospital Management System — Automated Clinical Record</span>
-          <span>Printed on: {new Date().toLocaleString()}</span>
+          <span>Printed on: {printedOn || "—"}</span>
         </div>
       </div>
     </div>

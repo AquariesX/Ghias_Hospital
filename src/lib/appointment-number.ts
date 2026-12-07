@@ -1,4 +1,6 @@
+import type { Prisma } from "@prisma/client";
 import prisma from "./prisma";
+import { karachiCalendarYear } from "@/lib/record-year";
 
 /**
  * Parses the numeric part of an appointment number (e.g. "APT-2026-000001" -> 1).
@@ -13,40 +15,55 @@ function extractAppointmentNumeric(appointmentNumber: string): number {
   return match ? parseInt(match[0], 10) : 0;
 }
 
-/**
- * Generates the next sequential Appointment Number (e.g., APT-2026-000001).
- * Uses the current year and 6-digit zero-padded sequence counter.
- * Inspects all existing appointments to guarantee collision-free uniqueness.
- */
-export async function generateNextAppointmentNumber(): Promise<string> {
-  const currentYear = new Date().getFullYear();
-  const yearPrefix = `APT-${currentYear}-`;
-
-  const appointments = await prisma.appointment.findMany({
-    where: {
-      appointmentNumber: {
-        startsWith: yearPrefix,
-      },
-    },
+async function maxAppointmentSeqForYear(
+  client: Prisma.TransactionClient | typeof prisma,
+  yearPrefix: string
+): Promise<number> {
+  // Zero-padded suffixes → lexicographic DESC equals numeric max (no take:100 blind spot)
+  const latest = await client.appointment.findFirst({
+    where: { appointmentNumber: { startsWith: yearPrefix } },
+    orderBy: { appointmentNumber: "desc" },
     select: { appointmentNumber: true },
-    orderBy: { createdAt: "desc" },
-    take: 100,
   });
+  return latest ? extractAppointmentNumeric(latest.appointmentNumber) : 0;
+}
 
-  let maxNum = 0;
-  for (const apt of appointments) {
-    const num = extractAppointmentNumeric(apt.appointmentNumber);
-    if (num > maxNum) {
-      maxNum = num;
-    }
-  }
+/**
+ * Peek next appointment number (UI / diagnostics). Authoritative allocation is transactional.
+ */
+export async function generateNextAppointmentNumber(
+  options?: { now?: Date }
+): Promise<string> {
+  const year = karachiCalendarYear(options?.now ?? new Date());
+  const yearPrefix = `APT-${year}-`;
+  const maxNum = await maxAppointmentSeqForYear(prisma, yearPrefix);
+  return `${yearPrefix}${String(maxNum + 1).padStart(6, "0")}`;
+}
 
-  let nextNum = maxNum + 1;
+/**
+ * Allocate next appointment number inside a booking transaction (advisory-locked).
+ * Continues from the highest existing APT-{year}-###### without reuse.
+ */
+export async function allocateNextAppointmentNumber(
+  tx: Prisma.TransactionClient,
+  options?: { now?: Date }
+): Promise<string> {
+  const year = karachiCalendarYear(options?.now ?? new Date());
+  const yearPrefix = `APT-${year}-`;
+  const lockKey = `apt-number:${year}`;
+
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+
+  let nextNum = (await maxAppointmentSeqForYear(tx, yearPrefix)) + 1;
   let candidate = `${yearPrefix}${String(nextNum).padStart(6, "0")}`;
 
-  // Ensure collision-free
-  while (await prisma.appointment.findUnique({ where: { appointmentNumber: candidate } })) {
-    nextNum++;
+  while (
+    await tx.appointment.findUnique({
+      where: { appointmentNumber: candidate },
+      select: { id: true },
+    })
+  ) {
+    nextNum += 1;
     candidate = `${yearPrefix}${String(nextNum).padStart(6, "0")}`;
   }
 

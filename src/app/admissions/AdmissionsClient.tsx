@@ -27,6 +27,10 @@ import {
   FileText,
   FlaskConical,
 } from "lucide-react";
+import {
+  formatHospitalDisplayDate,
+  formatHospitalDisplayTime,
+} from "@/lib/record-year";
 
 interface DoctorOption {
   id: string;
@@ -91,22 +95,6 @@ function calculateAgeYears(dobString?: string | null): number | "" {
   return years >= 0 ? years : "";
 }
 
-function formatSystemDate(date: Date = new Date()): string {
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const day = String(date.getDate()).padStart(2, "0");
-  const month = months[date.getMonth()];
-  const year = date.getFullYear();
-  return `${day}-${month}-${year}`;
-}
-
-function formatSystemTime(date: Date = new Date()): string {
-  return date.toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
-
 export default function AdmissionsClient({
   initialRooms,
 }: {
@@ -153,9 +141,9 @@ export default function AdmissionsClient({
   const [selectedDoctorId, setSelectedDoctorId] = useState(queryDoctorId || "");
   const [admissionFee, setAdmissionFee] = useState<string>("");
 
-  // System Live Timestamp Display
-  const [systemDate, setSystemDate] = useState<string>(() => formatSystemDate());
-  const [systemTime, setSystemTime] = useState<string>(() => formatSystemTime());
+  // System Live Timestamp Display — empty until mounted (SSR/client must match)
+  const [systemDate, setSystemDate] = useState("");
+  const [systemTime, setSystemTime] = useState("");
 
   // Clinical Assessment Information (From Physical Chart Reg No. R-59488)
   const [presentingComplaints, setPresentingComplaints] = useState("");
@@ -202,13 +190,15 @@ export default function AdmissionsClient({
     fee?: number;
   } | null>(null);
 
-  // Live system clock updater for realistic frontdesk timestamp
+  // Live Asia/Karachi clock — set after hydration, then refresh periodically
   useEffect(() => {
-    const timer = setInterval(() => {
+    const tick = () => {
       const now = new Date();
-      setSystemDate(formatSystemDate(now));
-      setSystemTime(formatSystemTime(now));
-    }, 10000);
+      setSystemDate(formatHospitalDisplayDate(now));
+      setSystemTime(formatHospitalDisplayTime(now));
+    };
+    queueMicrotask(tick);
+    const timer = setInterval(tick, 10000);
     return () => clearInterval(timer);
   }, []);
 
@@ -1202,11 +1192,15 @@ export default function AdmissionsClient({
                 <div className="flex items-center gap-2">
                   <div className="flex-1 bg-slate-50 border border-slate-200 rounded-xl p-2 text-center">
                     <span className="text-[10px] text-slate-400 font-bold block uppercase">Date</span>
-                    <span className="text-xs font-semibold text-slate-800 font-mono">{systemDate}</span>
+                    <span className="text-xs font-semibold text-slate-800 font-mono">
+                      {systemDate || "—"}
+                    </span>
                   </div>
                   <div className="flex-1 bg-slate-50 border border-slate-200 rounded-xl p-2 text-center">
                     <span className="text-[10px] text-slate-400 font-bold block uppercase">Time</span>
-                    <span className="text-xs font-semibold text-slate-800 font-mono">{systemTime}</span>
+                    <span className="text-xs font-semibold text-slate-800 font-mono">
+                      {systemTime || "—"}
+                    </span>
                   </div>
                 </div>
                 <span className="text-[10px] text-slate-400 mt-1 block">

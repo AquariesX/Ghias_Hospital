@@ -28,6 +28,7 @@ import EmergencyDischargeDocument, {
   DischargeMedicationItem,
 } from "@/components/emergency/EmergencyDischargeDocument";
 import { createClientRowId } from "@/lib/id";
+import { formatHospitalDateTimeLocal } from "@/lib/record-year";
 
 export interface MedicationItem {
   id?: string;
@@ -327,7 +328,7 @@ export default function EmergencyTriageClient({
   const handleOpenDischarge = (record: EmergencyTriageRecord) => {
     setRecordToDischarge(record);
     setDischargeTab("OUTCOME");
-    setDischargeDateTimeVal(new Date().toISOString().slice(0, 16));
+    setDischargeDateTimeVal(formatHospitalDateTimeLocal());
     setDischargeCondition(record.admission?.dischargeCondition || "Satisfactory / Discharged Home");
     setDischargeFinalDiagnosis(
       record.admission?.finalDiagnosis || record.finalDiagnosis || record.provisionalDiagnosis || ""
@@ -480,10 +481,15 @@ export default function EmergencyTriageClient({
   const [address, setAddress] = useState("");
   const [bloodGroup, setBloodGroup] = useState("O_POSITIVE");
 
-  // Timestamps
-  const nowFormatted = new Date().toISOString().slice(0, 16);
-  const [admissionDateTime, setAdmissionDateTime] = useState(nowFormatted);
+  // Timestamps — set after mount so SSR/client markup matches
+  const [admissionDateTime, setAdmissionDateTime] = useState("");
   const [dischargeDateTime, setDischargeDateTime] = useState("");
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setAdmissionDateTime((prev) => prev || formatHospitalDateTimeLocal());
+    });
+  }, []);
 
   // Triage Assessment
   const [triageLevel, setTriageLevel] = useState<
@@ -654,7 +660,7 @@ export default function EmergencyTriageClient({
     setCnic("");
     setPhone("");
     setAddress("");
-    setAdmissionDateTime(new Date().toISOString().slice(0, 16));
+    setAdmissionDateTime(formatHospitalDateTimeLocal());
     setDischargeDateTime("");
     setTriageLevel("EMERGENCY");
     setChiefComplaint("");
@@ -1526,7 +1532,7 @@ export default function EmergencyTriageClient({
                       />
                       <button
                         type="button"
-                        onClick={() => setAdmissionDateTime(new Date().toISOString().slice(0, 16))}
+                        onClick={() => setAdmissionDateTime(formatHospitalDateTimeLocal())}
                         className="px-2.5 py-1 text-xs font-bold bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700"
                       >
                         Now

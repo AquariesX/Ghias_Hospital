@@ -24,6 +24,19 @@ import PermissionDocumentView, {
   PermissionType,
   ConsentFormFields,
 } from "@/components/permissions/PermissionDocumentView";
+import {
+  formatHospitalDisplayTime,
+  HOSPITAL_TIMEZONE,
+} from "@/lib/record-year";
+
+function consentDateToday(): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: HOSPITAL_TIMEZONE,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date());
+}
 
 interface PatientSearchResult {
   id: string;
@@ -144,17 +157,19 @@ export default function PermissionsClient() {
     bloodComponents: "ہول بلڈ / ریڈ سیلز (Whole Blood / PRBC)",
     bloodComplications: "بخار، الرجک ری ایکشن، لرزہ",
     bloodAlternative: "آئرن تھراپی / آئی وی فلوئڈز",
-    consentDate: new Date().toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    }),
-    consentTime: new Date().toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    }),
+    consentDate: "",
+    consentTime: "",
   });
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setConsentFields((prev) => ({
+        ...prev,
+        consentDate: prev.consentDate || consentDateToday(),
+        consentTime: prev.consentTime || formatHospitalDisplayTime(),
+      }));
+    });
+  }, []);
 
   // Sync consent form defaults whenever a patient or admission is selected
   useEffect(() => {

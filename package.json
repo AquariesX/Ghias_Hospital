@@ -12,6 +12,7 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:ensure": "tsx scripts/ensure-db-schema.ts",
+    "db:fix-mr": "tsx scripts/fix-mr-unique.ts",
     "db:setup": "prisma generate && prisma db push && tsx scripts/ensure-db-schema.ts && tsx prisma/seed.ts",
     "db:studio": "prisma studio"
   },

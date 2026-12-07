@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -16,6 +16,10 @@ import ReferralDocumentView, {
   ReferralDocumentData,
   ReferralMedicineItem,
 } from "@/components/referral/ReferralDocumentView";
+import {
+  formatHospitalDisplayTime,
+  formatHospitalIsoDate,
+} from "@/lib/record-year";
 
 interface DoctorOption {
   id: string;
@@ -167,6 +171,24 @@ export default function ReferralFormClient({
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [previewReferralDate, setPreviewReferralDate] = useState("");
+  const [previewReferralTime, setPreviewReferralTime] = useState("");
+  const [ageYears, setAgeYears] = useState<number | string>("—");
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setPreviewReferralDate(formatHospitalIsoDate());
+      setPreviewReferralTime(formatHospitalDisplayTime());
+      const birthDate = patient.dateOfBirth ? new Date(patient.dateOfBirth) : null;
+      if (birthDate && !isNaN(birthDate.getTime())) {
+        setAgeYears(
+          Math.floor(
+            (Date.now() - birthDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25)
+          )
+        );
+      }
+    });
+  }, [patient.dateOfBirth]);
 
   const handleAdmissionChange = (admId: string) => {
     setSelectedAdmissionId(admId);
@@ -218,20 +240,13 @@ export default function ReferralFormClient({
 
   const selectedDoctor = doctors.find((d) => d.id === doctorId) || null;
 
-  const birthDate = patient.dateOfBirth ? new Date(patient.dateOfBirth) : null;
-  const todayMs = new Date().getTime();
-  const ageYears =
-    birthDate && !isNaN(birthDate.getTime())
-      ? Math.floor((todayMs - birthDate.getTime()) / (1000 * 60 * 60 * 24 * 365.25))
-      : "—";
-
   const previewData: ReferralDocumentData = {
     hospitalName: "GIAS HOSPITAL PHALIA",
     regNumber: "R-59488",
     title: "REFERRAL FORM (File Record Copy)",
     referralNumber: "REF-PREVIEW",
-    referralDate: new Date().toISOString(),
-    referralTime: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    referralDate: previewReferralDate || "—",
+    referralTime: previewReferralTime || "—",
     hospitalReferredTo,
     reasonOfReferral,
     presentingComplaints,
@@ -291,8 +306,8 @@ export default function ReferralFormClient({
         patientId: patient.id,
         admissionId: selectedAdmissionId || null,
         doctorId: doctorId || null,
-        referralDate: new Date().toISOString().split("T")[0],
-        referralTime: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        referralDate: formatHospitalIsoDate(),
+        referralTime: formatHospitalDisplayTime(),
         hospitalReferredTo,
         reasonOfReferral,
         presentingComplaints,

@@ -16,6 +16,7 @@ import {
   RotateCcw,
   ArrowLeft,
 } from "lucide-react";
+import { formatHospitalIsoDate } from "@/lib/record-year";
 
 interface ExpenseItem {
   id: string;
@@ -78,7 +79,7 @@ export default function ExpensesClient() {
   const [modalTitle, setModalTitle] = useState("");
   const [modalDescription, setModalDescription] = useState("");
   const [modalAmount, setModalAmount] = useState("");
-  const [modalDate, setModalDate] = useState(new Date().toISOString().split("T")[0]);
+  const [modalDate, setModalDate] = useState("");
   const [modalCategory, setModalCategory] = useState("SUPPLIES");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -145,7 +146,7 @@ export default function ExpensesClient() {
     setModalTitle("");
     setModalDescription("");
     setModalAmount("");
-    setModalDate(new Date().toISOString().split("T")[0]);
+    setModalDate(formatHospitalIsoDate());
     setModalCategory("SUPPLIES");
     setFormError(null);
     setIsModalOpen(true);

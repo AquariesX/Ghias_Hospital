@@ -14,6 +14,10 @@ import {
   Receipt,
 } from "lucide-react";
 import { getErrorMessage } from "@/lib/errors";
+import {
+  formatHospitalDateTime,
+  formatHospitalIsoDate,
+} from "@/lib/record-year";
 
 interface DayEndReportData {
   reportHeader: {
@@ -130,9 +134,7 @@ interface DayEndReportData {
 }
 
 export default function DayEndReportClient() {
-  const [reportDate, setReportDate] = useState<string>(() => {
-    return new Date().toISOString().split("T")[0];
-  });
+  const [reportDate, setReportDate] = useState<string>(() => formatHospitalIsoDate());
 
   // Server-side filters
   const [departmentId, setDepartmentId] = useState("");
@@ -305,21 +307,12 @@ export default function DayEndReportClient() {
 
   useEffect(() => {
     queueMicrotask(() => {
-      const now = new Date();
-      const month = now.getMonth() + 1;
-      const day = now.getDate();
-      const year = now.getFullYear();
-      let hours = now.getHours();
-      const minutes = now.getMinutes().toString().padStart(2, "0");
-      const seconds = now.getSeconds().toString().padStart(2, "0");
-      const ampm = hours >= 12 ? "PM" : "AM";
-      hours = hours % 12 || 12;
-      setPrintTimestamp(`${month}/${day}/${year} ${hours}:${minutes}:${seconds} ${ampm}`);
+      setPrintTimestamp(reportData ? formatHospitalDateTime() : "");
     });
   }, [reportData]);
 
   const handleReset = () => {
-    const today = new Date().toISOString().split("T")[0];
+    const today = formatHospitalIsoDate();
     setReportDate(today);
     setDepartmentId("");
     setDoctorId("");
@@ -832,7 +825,7 @@ export default function DayEndReportClient() {
 
               {/* Print timestamp on top right */}
               <div className="absolute right-0 top-0 text-[11px] font-mono text-black font-medium">
-                {printTimestamp || new Date().toLocaleString()}
+                {printTimestamp || "—"}
               </div>
 
               {/* Urdu Title & Subtitle centered */}

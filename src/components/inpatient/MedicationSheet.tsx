@@ -17,6 +17,22 @@ import {
   Stethoscope,
   Info,
 } from "lucide-react";
+import {
+  formatHospitalIsoDate,
+  HOSPITAL_TIMEZONE,
+} from "@/lib/record-year";
+
+function hospitalTimeInputValue(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: HOSPITAL_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const hour = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const minute = parts.find((p) => p.type === "minute")?.value ?? "00";
+  return `${hour}:${minute}`;
+}
 
 export interface MedicationAdminItem {
   id: string;
@@ -121,11 +137,9 @@ export default function MedicationSheet({
   const [formDose, setFormDose] = useState("");
   const [formRoute, setFormRoute] = useState("Oral");
   const [formCustomRoute, setFormCustomRoute] = useState("");
-  const [formDate, setFormDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [formTime, setFormTime] = useState(() => {
-    const now = new Date();
-    return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  });
+  // Defaults filled when the modal opens (avoid Date() during SSR/hydration)
+  const [formDate, setFormDate] = useState("");
+  const [formTime, setFormTime] = useState("");
   const [formStatus, setFormStatus] = useState<"GIVEN" | "MISSED" | "REFUSED" | "HELD">("GIVEN");
   const [formNotes, setFormNotes] = useState("");
 
@@ -143,8 +157,8 @@ export default function MedicationSheet({
     setFormDose("");
     setFormRoute("Oral");
     setFormCustomRoute("");
-    setFormDate(now.toISOString().slice(0, 10));
-    setFormTime(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+    setFormDate(formatHospitalIsoDate(now));
+    setFormTime(hospitalTimeInputValue(now));
     setFormStatus("GIVEN");
     setFormNotes("");
     setErrorMessage(null);
@@ -163,8 +177,8 @@ export default function MedicationSheet({
     setFormRoute(isKnownRoute ? item.route : "Other");
     setFormCustomRoute(isKnownRoute ? "" : item.route);
 
-    setFormDate(now.toISOString().slice(0, 10));
-    setFormTime(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+    setFormDate(formatHospitalIsoDate(now));
+    setFormTime(hospitalTimeInputValue(now));
     setFormStatus("GIVEN");
     setFormNotes(item.instructions ? `Prescription note: ${item.instructions}` : "");
     setErrorMessage(null);

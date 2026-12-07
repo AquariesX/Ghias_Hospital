@@ -43,34 +43,45 @@ async function maxSequenceForDoctorYear(
   doctorId: string,
   yearSuffix: string
 ): Promise<number> {
-  const rows = await client.patient.findMany({
+  // Modern doctor-scoped MRs for this year (zero-padded → lexical DESC = numeric max)
+  const modernLatest = await client.patient.findFirst({
     where: {
       mrIssuingDoctorId: doctorId,
-      mrNumber: { not: null },
+      mrNumber: { endsWith: `/${yearSuffix}` },
     },
-    select: { mrNumber: true, createdAt: true },
-    orderBy: { createdAt: "desc" },
-    take: 500,
+    orderBy: { mrNumber: "desc" },
+    select: { mrNumber: true },
   });
 
   let max = 0;
-  for (const row of rows) {
-    if (!row.mrNumber) continue;
-    const parsed = parseDoctorMrNumber(row.mrNumber);
-    if (parsed.seq <= 0) continue;
-    if (parsed.yearSuffix === yearSuffix) {
-      if (parsed.seq > max) max = parsed.seq;
-      continue;
-    }
-    // Legacy MR-###### for this doctor: attribute to Karachi year of createdAt
-    if (
-      parsed.legacy &&
-      parsed.yearSuffix === null &&
-      karachiYearSuffix(row.createdAt) === yearSuffix
-    ) {
-      if (parsed.seq > max) max = parsed.seq;
+  if (modernLatest?.mrNumber) {
+    const parsed = parseDoctorMrNumber(modernLatest.mrNumber);
+    if (parsed.yearSuffix === yearSuffix && parsed.seq > max) {
+      max = parsed.seq;
     }
   }
+
+  // Legacy MR-###### owned by this doctor and created in the same Karachi year
+  const legacyRows = await client.patient.findMany({
+    where: {
+      mrIssuingDoctorId: doctorId,
+      mrNumber: { startsWith: "MR-" },
+    },
+    select: { mrNumber: true, createdAt: true },
+  });
+  for (const row of legacyRows) {
+    if (!row.mrNumber) continue;
+    const parsed = parseDoctorMrNumber(row.mrNumber);
+    if (
+      parsed.legacy &&
+      parsed.seq > 0 &&
+      karachiYearSuffix(row.createdAt) === yearSuffix &&
+      parsed.seq > max
+    ) {
+      max = parsed.seq;
+    }
+  }
+
   return max;
 }
 
@@ -91,6 +102,7 @@ export async function peekNextDoctorMrNumber(
  * - Independent sequence per doctor per calendar year
  * - Resets each new year; never reuses issued numbers
  * - Advisory lock prevents concurrent duplicates
+ * - Uniqueness is (mrIssuingDoctorId, mrNumber) — not global alone
  */
 export async function allocateNextDoctorMrNumber(
   tx: Prisma.TransactionClient,

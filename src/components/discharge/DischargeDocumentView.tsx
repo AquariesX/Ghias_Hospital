@@ -94,18 +94,16 @@ export default function DischargeDocumentView({
   // Format Dates
   const dischargeDateFormatted = admission.dischargeDate
     ? new Date(admission.dischargeDate).toLocaleDateString("en-GB", {
+        timeZone: "Asia/Karachi",
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
       })
-    : new Date().toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      });
+    : "—";
 
   const admissionDateFormatted = admission.admissionDate
     ? new Date(admission.admissionDate).toLocaleDateString("en-GB", {
+        timeZone: "Asia/Karachi",
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
@@ -431,7 +429,7 @@ export default function DischargeDocumentView({
               <div className="flex items-center gap-1">
                 <span className="font-bold text-slate-700">Time:</span>
                 <span className="font-mono text-slate-900">
-                  {admission.dischargeTime || new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}
+                  {admission.dischargeTime || "—"}
                 </span>
               </div>
             </div>

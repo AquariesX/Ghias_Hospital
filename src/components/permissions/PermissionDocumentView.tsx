@@ -103,22 +103,9 @@ export default function PermissionDocumentView({
   if (selectedPermissions.includes("OPERATION")) orderedForms.push("OPERATION");
   if (selectedPermissions.includes("BLOOD_TRANSFUSION")) orderedForms.push("BLOOD_TRANSFUSION");
 
-  // Format today's date
-  const todayStr =
-    consentDetails?.consentDate ||
-    new Date().toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-
-  const currentTime =
-    consentDetails?.consentTime ||
-    new Date().toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
+  // Use server-provided consent timestamp only (avoid live Date() during SSR/hydration)
+  const todayStr = consentDetails?.consentDate || "—";
+  const currentTime = consentDetails?.consentTime || "—";
 
   // Default values from patient & admission
   const defaultDoctorName = doctor ? doctor.fullName : "Dr. Ghias Hospital";

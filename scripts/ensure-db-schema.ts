@@ -240,16 +240,66 @@ async function main() {
     console.log('  ✓ Patient."mrDoctorReviewRequired"');
   }
 
-  // Drop global unique on mrNumber if present (doctor-scoped uniqueness replaces it)
+  // Drop obsolete GLOBAL unique on mrNumber (doctor-scoped uniqueness replaces it).
+  // Hospital DBs upgraded from older schemas often still have Patient_mrNumber_key,
+  // which rejects valid cross-doctor MRs like two doctors both issuing 000001/026.
+  const mrUniques = await prisma.$queryRawUnsafe<
+    Array<{ indexname: string; indexdef: string }>
+  >(
+    `SELECT indexname, indexdef
+     FROM pg_indexes
+     WHERE schemaname = 'public'
+       AND tablename = 'Patient'
+       AND (indexdef ILIKE '%UNIQUE%')
+       AND (indexdef ILIKE '%mrNumber%' OR indexname ILIKE '%mrNumber%')`
+  );
+  for (const idx of mrUniques) {
+    const def = idx.indexdef || "";
+    const isCompositeWithDoctor =
+      /mrIssuingDoctorId/i.test(def) ||
+      /mrIssuingDoctorId/i.test(idx.indexname);
+    if (isCompositeWithDoctor) continue;
+    console.log(`  - Dropping obsolete global MR unique index: ${idx.indexname}`);
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "Patient" DROP CONSTRAINT IF EXISTS "${idx.indexname}"`
+    );
+    await prisma.$executeRawUnsafe(
+      `DROP INDEX IF EXISTS "${idx.indexname}"`
+    );
+  }
   await prisma.$executeRawUnsafe(
     `ALTER TABLE "Patient" DROP CONSTRAINT IF EXISTS "Patient_mrNumber_key"`
   );
   await prisma.$executeRawUnsafe(
     `DROP INDEX IF EXISTS "Patient_mrNumber_key"`
   );
-  console.log('  ✓ Dropped global Patient_mrNumber_key constraint/index (if existed)');
+  console.log("  ✓ Obsolete global Patient mrNumber unique constraint/index cleared");
 
   if (!(await indexExists("Patient_mrIssuingDoctorId_mrNumber_key"))) {
+    // Fail loudly (without deleting data) if duplicates would block the composite unique
+    const dupes = await prisma.$queryRawUnsafe<
+      Array<{ mrIssuingDoctorId: string; mrNumber: string; cnt: bigint }>
+    >(
+      `SELECT "mrIssuingDoctorId", "mrNumber", COUNT(*)::bigint AS cnt
+       FROM "Patient"
+       WHERE "mrIssuingDoctorId" IS NOT NULL AND "mrNumber" IS NOT NULL
+       GROUP BY "mrIssuingDoctorId", "mrNumber"
+       HAVING COUNT(*) > 1
+       LIMIT 20`
+    );
+    if (dupes.length > 0) {
+      console.error(
+        "  ✗ Cannot create Patient_mrIssuingDoctorId_mrNumber_key — duplicate (doctor, MR) pairs exist:"
+      );
+      for (const d of dupes) {
+        console.error(
+          `      doctor=${d.mrIssuingDoctorId} mr=${d.mrNumber} count=${String(d.cnt)}`
+        );
+      }
+      throw new Error(
+        "Resolve duplicate doctor+MR pairs before creating the composite unique index. Data was not deleted."
+      );
+    }
     console.log("  + Creating unique index Patient_mrIssuingDoctorId_mrNumber_key");
     await prisma.$executeRawUnsafe(
       `CREATE UNIQUE INDEX "Patient_mrIssuingDoctorId_mrNumber_key"
@@ -265,8 +315,14 @@ async function main() {
     );
   }
 
-  // FK for mr issuing doctor (ignore if already present)
-  try {
+  // FK for mr issuing doctor (add only if missing)
+  const fkeyExists = await prisma.$queryRawUnsafe<Array<{ exists: boolean }>>(
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_constraint
+       WHERE conname = 'Patient_mrIssuingDoctorId_fkey'
+     ) AS exists`
+  );
+  if (!fkeyExists[0]?.exists) {
     await prisma.$executeRawUnsafe(
       `ALTER TABLE "Patient"
        ADD CONSTRAINT "Patient_mrIssuingDoctorId_fkey"
@@ -274,8 +330,8 @@ async function main() {
        ON DELETE SET NULL ON UPDATE CASCADE`
     );
     console.log("  + Added Patient_mrIssuingDoctorId_fkey");
-  } catch {
-    console.log("  ✓ Patient_mrIssuingDoctorId_fkey (already present or skipped)");
+  } else {
+    console.log("  ✓ Patient_mrIssuingDoctorId_fkey");
   }
 
   // Flag legacy patients with MR but no issuing doctor for manual review

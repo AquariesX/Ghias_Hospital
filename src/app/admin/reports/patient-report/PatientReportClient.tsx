@@ -19,6 +19,10 @@ import {
   MapPin,
 } from "lucide-react";
 import GhiasHospitalLogo from "@/components/common/GhiasHospitalLogo";
+import {
+  formatHospitalDisplayDate,
+  formatHospitalDisplayTime,
+} from "@/lib/record-year";
 
 interface PatientRecord {
   id: string;
@@ -70,6 +74,8 @@ export default function PatientReportClient() {
   const [, startTransition] = useTransition();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<PatientReportData | null>(null);
+  const [generatedDate, setGeneratedDate] = useState("");
+  const [generatedTime, setGeneratedTime] = useState("");
 
   // Filter Options
   const [departments, setDepartments] = useState<Array<{ id: string; name: string }>>([]);
@@ -98,6 +104,13 @@ export default function PatientReportClient() {
   useEffect(() => {
     patientReportFiltersRef.current = { dateFrom, dateTo, departmentId, doctorId, status, gender, search };
   });
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setGeneratedDate(formatHospitalDisplayDate());
+      setGeneratedTime(formatHospitalDisplayTime());
+    });
+  }, [data]);
 
   // Fetch doctors and departments
   useEffect(() => {
@@ -485,9 +498,9 @@ export default function PatientReportClient() {
             </div>
           </div>
 
-          <div className="w-20 text-right text-[10px] text-slate-500 space-y-1" suppressHydrationWarning>
-            <p><strong>Generated:</strong> {new Date().toLocaleDateString()}</p>
-            <p><strong>Time:</strong> {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>
+          <div className="w-20 text-right text-[10px] text-slate-500 space-y-1">
+            <p><strong>Generated:</strong> {generatedDate || "—"}</p>
+            <p><strong>Time:</strong> {generatedTime || "—"}</p>
             <p><strong>Page:</strong> 1 of 1</p>
           </div>
         </div>

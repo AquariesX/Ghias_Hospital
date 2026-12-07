@@ -22,11 +22,12 @@ export function appointmentDateKey(date: Date | string): string {
 }
 
 /**
- * Allocate the next daily token for one doctor on one appointment date.
+ * Allocate the next daily OPD token for one doctor on one appointment date.
  *
  * - Sequence is independent per doctorId + appointmentDate
  * - Resets to 1 on each new calendar date
- * - Includes CANCELLED rows so issued tokens are never reused
+ * - Ignores rows with null tokenNumber (investigations must never consume the sequence)
+ * - Includes CANCELLED OPD rows so issued tokens are never reused
  * - Uses a transaction-scoped advisory lock to prevent concurrent duplicates
  */
 export async function allocateNextDoctorDailyToken(
@@ -37,13 +38,15 @@ export async function allocateNextDoctorDailyToken(
   const dateKey = appointmentDateKey(appointmentDate);
   const lockKey = `apt-token:${doctorId}:${dateKey}`;
 
-  // Serialize concurrent token allocation for this doctor + day within the transaction.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
+  // IMPORTANT: exclude null tokens. Postgres ORDER BY DESC puts NULLs first,
+  // which previously made investigation rows reset the sequence back to 1 → P2002.
   const latest = await tx.appointment.findFirst({
     where: {
       doctorId,
       appointmentDate,
+      tokenNumber: { not: null },
     },
     orderBy: { tokenNumber: "desc" },
     select: { tokenNumber: true },

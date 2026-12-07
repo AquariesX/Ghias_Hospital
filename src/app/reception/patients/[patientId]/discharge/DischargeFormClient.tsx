@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   User,
@@ -20,6 +20,10 @@ import DischargeDocumentView, {
   DischargeDocumentData,
   DischargeMedicationItem,
 } from "@/components/discharge/DischargeDocumentView";
+import {
+  formatHospitalDisplayTime,
+  formatHospitalIsoDate,
+} from "@/lib/record-year";
 
 interface DoctorOption {
   id: string;
@@ -176,12 +180,15 @@ export default function DischargeFormClient({
   const [dischargeCondition, setDischargeCondition] = useState<DischargeConditionValue>(
     parseDischargeCondition(admission.dischargeCondition)
   );
-  const [dischargeDate, setDischargeDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
-  const [dischargeTime, setDischargeTime] = useState(
-    new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })
-  );
+  const [dischargeDate, setDischargeDate] = useState("");
+  const [dischargeTime, setDischargeTime] = useState("");
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setDischargeDate((prev) => prev || formatHospitalIsoDate());
+      setDischargeTime((prev) => prev || formatHospitalDisplayTime());
+    });
+  }, []);
 
   // Attending Doctor
   const [selectedDoctorId, setSelectedDoctorId] = useState(

@@ -454,7 +454,11 @@ export async function POST(request: NextRequest) {
     console.error("POST /api/admissions error:", error);
     const mapped = describePrismaWriteError(error, "admission");
     return NextResponse.json(
-      { error: mapped.error, code: mapped.code },
+      {
+        error: mapped.error,
+        code: mapped.code,
+        ...(mapped.fields ? { fields: mapped.fields } : {}),
+      },
       { status: mapped.status }
     );
   }

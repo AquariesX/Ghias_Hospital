@@ -294,6 +294,36 @@ npm run seed
 
 If appointment booking still fails with a schema message, restart the dev server after the commands above.
 
+### Hospital Computer — Non-destructive Upgrade (Existing Production Data)
+
+If OPD booking fails with **“A unique record conflict occurred while booking”** (Prisma `P2002`), the hospital database usually still has an **obsolete global unique index on `Patient.mrNumber`**, or daily OPD tokens collided with investigation rows that have `tokenNumber = NULL`.
+
+On the hospital PC (with the app stopped or after deploying the new build), from the project folder:
+
+```bash
+npm install
+npx prisma generate
+npx prisma db push
+npm run db:ensure
+npm run db:fix-mr
+npm run seed
+```
+
+Then restart the app (`npm run build && npm run start`, or your Windows service / PM2 process).
+
+What these commands do **not** do:
+- They do **not** drop the database
+- They do **not** delete patients, appointments, billing, or historical MR numbers
+- They do **not** reset token / MR / appointment counters — sequences continue from the highest already issued values
+
+Optional inspect-only check of Patient MR indexes:
+
+```bash
+npx tsx scripts/fix-mr-unique.ts
+```
+
+After upgrade, new OPD bookings allocate doctor-scoped MRs (`000001/026` per doctor), appointment numbers, service record numbers, and **OPD-only** daily tokens inside a transaction. Ultrasound / X-Ray / Lab bookings never consume OPD tokens and never mint new MR numbers.
+
 ### Running the Application
 
 ```bash

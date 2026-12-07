@@ -5,14 +5,17 @@ import {
   requireAppointmentAccess,
   requireAppointmentManage,
 } from "@/lib/appointment-auth";
-import { generateNextAppointmentNumber } from "@/lib/appointment-number";
+import { allocateNextAppointmentNumber } from "@/lib/appointment-number";
 import { allocateNextDoctorDailyToken } from "@/lib/appointment-token";
-import { generateNextPatientNumber } from "@/lib/patient-number";
+import { allocateNextPatientNumber } from "@/lib/patient-number";
 import {
   allocateNextDoctorMrNumber,
   normalizeMrInput,
 } from "@/lib/doctor-mr-number";
-import { normalizeServiceRecordCategory } from "@/lib/service-record-number";
+import {
+  allocateNextServiceRecordNumber,
+  normalizeServiceRecordCategory,
+} from "@/lib/service-record-number";
 import { createAuditLog } from "@/lib/audit";
 import { ensureDefaultOpdDepartment } from "@/lib/department-defaults";
 import { isUuid } from "@/lib/id";
@@ -541,37 +544,39 @@ export async function POST(request: NextRequest) {
         );
       }
       const cleanPhone = data.patientPhone.trim();
-      const patientNumber = await generateNextPatientNumber();
       const trimmedName = data.patientName.trim();
       const parts = trimmedName.split(/\s+/);
-      patient = await prisma.patient.create({
-        data: {
-          patientNumber,
-          mrNumber: null,
-          mrIssuingDoctorId: null,
-          firstName: parts[0] || "Patient",
-          lastName: parts.slice(1).join(" ") || ".",
-          gender: patientGender,
-          dateOfBirth: parseAgeToDob(data.age),
-          phone: cleanPhone,
-          address: patientAddress,
-          relationType: patientRelationType,
-          relatedPersonName: patientRelatedPersonName,
-          bloodGroup: "B_POSITIVE",
-          emergencyContactName: patientRelatedPersonName || trimmedName,
-          emergencyContactPhone: cleanPhone,
-          emergencyContactRelation: patientRelationType,
-          status: "ACTIVE",
-        },
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          patientNumber: true,
-          mrNumber: true,
-          mrIssuingDoctorId: true,
-          status: true,
-        },
+      patient = await prisma.$transaction(async (tx) => {
+        const patientNumber = await allocateNextPatientNumber(tx);
+        return tx.patient.create({
+          data: {
+            patientNumber,
+            mrNumber: null,
+            mrIssuingDoctorId: null,
+            firstName: parts[0] || "Patient",
+            lastName: parts.slice(1).join(" ") || ".",
+            gender: patientGender,
+            dateOfBirth: parseAgeToDob(data.age),
+            phone: cleanPhone,
+            address: patientAddress,
+            relationType: patientRelationType,
+            relatedPersonName: patientRelatedPersonName,
+            bloodGroup: "B_POSITIVE",
+            emergencyContactName: patientRelatedPersonName || trimmedName,
+            emergencyContactPhone: cleanPhone,
+            emergencyContactRelation: patientRelationType,
+            status: "ACTIVE",
+          },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            patientNumber: true,
+            mrNumber: true,
+            mrIssuingDoctorId: true,
+            status: true,
+          },
+        });
       });
     } else if (cleanMR && mrDoctorId && !data.registerNewPatient) {
       // Returning OPD patient: doctor-scoped MR lookup
@@ -767,8 +772,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const appointmentNumber = await generateNextAppointmentNumber();
-
     const explicitFee =
       data.fee != null && data.fee !== ""
         ? Number(data.fee)
@@ -805,7 +808,7 @@ export async function POST(request: NextRequest) {
               tx,
               mrIssuingDoctorIdForCreate
             );
-            const patientNumber = await generateNextPatientNumber();
+            const patientNumber = await allocateNextPatientNumber(tx);
             const trimmedName = (data.patientName || "Patient").trim();
             const parts = trimmedName.split(/\s+/);
             const cleanPhone = (data.patientPhone || "N/A").trim();
@@ -844,6 +847,10 @@ export async function POST(request: NextRequest) {
             throw new Error("Could not identify or register patient");
           }
 
+          const appointmentNumber = await allocateNextAppointmentNumber(tx);
+          const { serviceRecordNumber, serviceCategory } =
+            await allocateNextServiceRecordNumber(tx, bookingServiceCategory);
+
           // Daily doctor tokens are OPD-only — investigations never consume the sequence
           const tokenNumber =
             isOpdBooking && doctor
@@ -854,8 +861,8 @@ export async function POST(request: NextRequest) {
             data: {
               appointmentNumber,
               tokenNumber,
-              serviceRecordNumber: null,
-              serviceCategory: bookingServiceCategory,
+              serviceRecordNumber,
+              serviceCategory,
               mrNumber: bookingPatient.mrNumber || null,
               isSelfReferred,
               patient: { connect: { id: bookingPatient.id } },
@@ -993,6 +1000,7 @@ export async function POST(request: NextRequest) {
       {
         error: mapped.error,
         code: mapped.code,
+        ...(mapped.fields ? { fields: mapped.fields } : {}),
       },
       { status: mapped.status }
     );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import {
   Bed,
@@ -10,6 +10,7 @@ import {
   Activity,
 } from "lucide-react";
 import StatusBadge from "@/components/ui/StatusBadge";
+import { HOSPITAL_TIMEZONE } from "@/lib/record-year";
 
 export interface AdmissionItem {
   id: string;
@@ -54,8 +55,12 @@ interface StaffInpatientsClientProps {
 export default function StaffInpatientsClient({
   initialAdmissions,
 }: StaffInpatientsClientProps) {
-  const [referenceTimeMs] = useState(() => Date.now());
+  const [referenceTimeMs, setReferenceTimeMs] = useState(0);
   const [admissions] = useState<AdmissionItem[]>(initialAdmissions);
+
+  useEffect(() => {
+    queueMicrotask(() => setReferenceTimeMs(Date.now()));
+  }, []);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
@@ -183,10 +188,15 @@ export default function StaffInpatientsClient({
               <tbody className="divide-y divide-slate-100">
                 {filteredAdmissions.map((adm) => {
                   const admDate = new Date(adm.admissionDate);
-                  const daysAdmitted = Math.max(
-                    0,
-                    Math.floor((referenceTimeMs - admDate.getTime()) / (1000 * 60 * 60 * 24))
-                  );
+                  const daysAdmitted =
+                    referenceTimeMs > 0
+                      ? Math.max(
+                          0,
+                          Math.floor(
+                            (referenceTimeMs - admDate.getTime()) / (1000 * 60 * 60 * 24)
+                          )
+                        )
+                      : null;
 
                   return (
                     <tr key={adm.id} className="hover:bg-slate-50/60 transition-colors">
@@ -242,9 +252,17 @@ export default function StaffInpatientsClient({
 
                       {/* Admitted Since */}
                       <td className="px-4 py-3.5 font-mono text-slate-600 whitespace-nowrap">
-                        <div>{admDate.toLocaleDateString("en-GB")}</div>
+                        <div>
+                          {admDate.toLocaleDateString("en-GB", {
+                            timeZone: HOSPITAL_TIMEZONE,
+                          })}
+                        </div>
                         <div className="text-[10px] text-slate-400 font-sans">
-                          {daysAdmitted === 0 ? "Admitted today" : `${daysAdmitted} day(s) ago`}
+                          {daysAdmitted == null
+                            ? "—"
+                            : daysAdmitted === 0
+                              ? "Admitted today"
+                              : `${daysAdmitted} day(s) ago`}
                         </div>
                       </td>
 

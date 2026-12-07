@@ -86,33 +86,50 @@ async function maxSequenceForPrefixYear(
   prefix: string,
   yearSuffix: string
 ): Promise<number> {
-  const rows = await client.appointment.findMany({
+  // Modern PREFIX-######/YYY — zero-padded seq → lexical DESC = numeric max
+  const modernLatest = await client.appointment.findFirst({
     where: {
-      serviceRecordNumber: { startsWith: `${prefix}-` },
+      serviceRecordNumber: {
+        startsWith: `${prefix}-`,
+        endsWith: `/${yearSuffix}`,
+      },
     },
-    select: { serviceRecordNumber: true, createdAt: true },
-    orderBy: { createdAt: "desc" },
-    take: 500,
+    orderBy: { serviceRecordNumber: "desc" },
+    select: { serviceRecordNumber: true },
   });
 
   let max = 0;
-  for (const row of rows) {
-    if (!row.serviceRecordNumber) continue;
-    const parsed = parseServiceRecordNumber(row.serviceRecordNumber, prefix);
-    if (parsed.seq <= 0) continue;
-    if (parsed.yearSuffix === yearSuffix) {
-      if (parsed.seq > max) max = parsed.seq;
-      continue;
-    }
-    // Legacy PREFIX-###### (no /YYY): attribute to Karachi year of createdAt
-    // so current-year sequences continue without affecting next year's reset.
-    if (
-      parsed.yearSuffix === null &&
-      karachiYearSuffix(row.createdAt) === yearSuffix
-    ) {
-      if (parsed.seq > max) max = parsed.seq;
+  if (modernLatest?.serviceRecordNumber) {
+    const parsed = parseServiceRecordNumber(
+      modernLatest.serviceRecordNumber,
+      prefix
+    );
+    if (parsed.yearSuffix === yearSuffix && parsed.seq > max) {
+      max = parsed.seq;
     }
   }
+
+  // Legacy PREFIX-###### (no year suffix) for the same Karachi calendar year
+  const legacyRows = await client.appointment.findMany({
+    where: {
+      serviceRecordNumber: { startsWith: `${prefix}-` },
+      NOT: { serviceRecordNumber: { contains: "/" } },
+    },
+    select: { serviceRecordNumber: true, createdAt: true },
+  });
+  for (const row of legacyRows) {
+    if (!row.serviceRecordNumber) continue;
+    const parsed = parseServiceRecordNumber(row.serviceRecordNumber, prefix);
+    if (
+      parsed.yearSuffix === null &&
+      parsed.seq > 0 &&
+      karachiYearSuffix(row.createdAt) === yearSuffix &&
+      parsed.seq > max
+    ) {
+      max = parsed.seq;
+    }
+  }
+
   return max;
 }
 

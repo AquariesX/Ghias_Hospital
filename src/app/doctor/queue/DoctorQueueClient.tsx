@@ -14,6 +14,7 @@ import {
   RefreshCw,
   BadgeAlert,
 } from "lucide-react";
+import { formatHospitalIsoDate } from "@/lib/record-year";
 
 interface PatientInfo {
   id: string;
@@ -81,7 +82,7 @@ export default function DoctorQueueClient({
 }: DoctorQueueClientProps) {
   const router = useRouter();
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>(initialDoctorId || "");
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [selectedDate, setSelectedDate] = useState<string>(() => formatHospitalIsoDate());
 
   const [doctorsList, setDoctorsList] = useState<DoctorInfo[]>([]);
   const [selectedDoctor, setSelectedDoctor] = useState<DoctorInfo | null>(null);
