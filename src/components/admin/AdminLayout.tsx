@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
+import PoweredByDevNepto from "@/components/common/PoweredByDevNepto";
 
 interface AdminUser {
   id: string;
@@ -417,6 +418,10 @@ export default function AdminLayout({ user, children }: AdminLayoutProps) {
         <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
           {children}
         </main>
+
+        <footer className="print:hidden border-t border-slate-200 bg-white px-4 py-2.5 text-center">
+          <PoweredByDevNepto />
+        </footer>
       </div>
     </div>
   );

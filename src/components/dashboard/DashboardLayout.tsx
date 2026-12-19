@@ -4,6 +4,7 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { getRoleDisplayName } from "@/lib/rbac";
+import PoweredByDevNepto from "@/components/common/PoweredByDevNepto";
 
 interface DashboardUser {
   id: string;
@@ -771,6 +772,10 @@ export default function DashboardLayout({ user, children }: DashboardLayoutProps
         <main className="flex-1 p-6 sm:p-8 overflow-y-auto">
           {children}
         </main>
+
+        <footer className="print:hidden border-t border-slate-200 bg-white px-4 py-2.5 text-center">
+          <PoweredByDevNepto />
+        </footer>
       </div>
     </div>
   );

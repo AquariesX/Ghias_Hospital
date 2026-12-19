@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import GhiasHospitalLogo from "@/components/common/GhiasHospitalLogo";
+import PoweredByDevNepto from "@/components/common/PoweredByDevNepto";
 import {
   Lock,
   User,
@@ -388,6 +389,9 @@ export default function LoginPage() {
           <div className="flex items-center justify-center gap-1 text-[10px] text-slate-500">
             <HelpCircle className="w-2.5 h-2.5 text-slate-400 shrink-0" />
             <span>Need credentials? Contact Hospital IT Administration</span>
+          </div>
+          <div className="pt-1">
+            <PoweredByDevNepto />
           </div>
         </footer>
       </main>
