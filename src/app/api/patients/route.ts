@@ -5,6 +5,7 @@ import { requirePatientAccess, requirePatientManage } from "@/lib/patient-auth";
 import { generateNextPatientNumber } from "@/lib/patient-number";
 import { createAuditLog } from "@/lib/audit";
 import { Gender, BloodGroup, PatientStatus } from "@prisma/client";
+import { demoRejectsLikelyRealPii } from "@/lib/demo-guard";
 
 const PAGE_SIZE = 10;
 
@@ -163,6 +164,23 @@ export async function POST(request: NextRequest) {
     }
 
     const val = result.data;
+
+    if (
+      demoRejectsLikelyRealPii([
+        val.cnic,
+        val.phone,
+        val.emergencyContactPhone,
+        val.landline,
+      ])
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Please use fictional demo details. Real CNIC numbers are not accepted in the demo environment.",
+        },
+        { status: 400 }
+      );
+    }
 
     // Check unique CNIC if provided
     const cleanCnic = val.cnic?.trim() || null;

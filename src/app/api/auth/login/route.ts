@@ -5,6 +5,9 @@ import prisma from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
 import { createSessionToken, authCookieOptions, COOKIE_NAME } from "@/lib/auth";
 import { getDashboardPath } from "@/lib/rbac";
+import { isDemoMode } from "@/lib/app-mode";
+import { clientIp, consumeRateLimit } from "@/lib/demo-rate-limit";
+import { createDemoVisitorSession } from "@/lib/demo-session";
 
 export async function POST(request: NextRequest) {
   try {
@@ -25,6 +28,17 @@ export async function POST(request: NextRequest) {
         { error: "Email or username and password are required" },
         { status: 400 }
       );
+    }
+
+    if (isDemoMode()) {
+      const ip = clientIp(request);
+      const limited = consumeRateLimit(`demo-password-login:${ip}`, 20, 15 * 60 * 1000);
+      if (!limited.ok) {
+        return NextResponse.json(
+          { error: "Too many login attempts. Please try again later." },
+          { status: 429 }
+        );
+      }
     }
 
     // Lookup user by email or username (case-insensitive)
@@ -68,29 +82,36 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Update lastLoginAt timestamp
-    const loginTime = new Date();
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: loginTime },
-    });
-
-    // Generate JWT token
-    const token = await createSessionToken({
-      sub: user.id,
-      email: user.email,
-      username: user.username,
-      role: user.role,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      permissions: user.permissions,
-    });
-
-    // Set secure HTTP-only cookie
     const cookieStore = await cookies();
-    cookieStore.set(COOKIE_NAME, token, authCookieOptions);
+    let token: string;
+    let redirectUrl = getDashboardPath(user.role);
+    const loginTime = new Date();
 
-    const redirectUrl = getDashboardPath(user.role);
+    if (isDemoMode()) {
+      const demo = await createDemoVisitorSession({
+        role: user.role,
+        ip: clientIp(request),
+      });
+      token = demo.token;
+      redirectUrl = demo.redirectUrl;
+    } else {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: loginTime },
+      });
+
+      token = await createSessionToken({
+        sub: user.id,
+        email: user.email,
+        username: user.username,
+        role: user.role,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        permissions: user.permissions,
+      });
+    }
+
+    cookieStore.set(COOKIE_NAME, token, authCookieOptions);
 
     return NextResponse.json({
       success: true,
@@ -108,6 +129,7 @@ export async function POST(request: NextRequest) {
       redirectUrl,
     });
   } catch (error) {
+    if (error instanceof NextResponse) return error;
     console.error("Login API error:", error);
     return NextResponse.json(
       { error: "An unexpected error occurred during authentication" },

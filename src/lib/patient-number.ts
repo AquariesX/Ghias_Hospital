@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
-import prisma from "./prisma";
+import prisma, { getPrismaBase } from "./prisma";
+import { existsOnDemoBase, maxWithDemoBase } from "./demo-sequence";
 
 /**
  * Parses the numeric part of a patient number (supports "P-XXXXXX" or "PAT-XXXXXX").
@@ -18,7 +19,7 @@ function extractMRNumeric(mrNumber: string): number {
 }
 
 async function maxPatientSeq(
-  client: Prisma.TransactionClient | typeof prisma
+  client: Prisma.TransactionClient | typeof prisma | ReturnType<typeof getPrismaBase>
 ): Promise<number> {
   // Prefer modern P-###### (zero-padded → lexical DESC = numeric max)
   const latestP = await client.patient.findFirst({
@@ -45,7 +46,10 @@ async function maxPatientSeq(
  * Peek next patient number (outside a booking transaction).
  */
 export async function generateNextPatientNumber(): Promise<string> {
-  const maxNum = await maxPatientSeq(prisma);
+  const isolatedMax = await maxPatientSeq(prisma);
+  const maxNum = await maxWithDemoBase(isolatedMax, () =>
+    maxPatientSeq(getPrismaBase())
+  );
   return `P-${String(maxNum + 1).padStart(6, "0")}`;
 }
 
@@ -57,14 +61,25 @@ export async function allocateNextPatientNumber(
 ): Promise<string> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('patient-number'))`;
 
-  let nextNum = (await maxPatientSeq(tx)) + 1;
+  const isolatedMax = await maxPatientSeq(tx);
+  let nextNum =
+    (await maxWithDemoBase(isolatedMax, () => maxPatientSeq(getPrismaBase()))) +
+    1;
   let candidate = `P-${String(nextNum).padStart(6, "0")}`;
 
   while (
-    await tx.patient.findUnique({
+    (await tx.patient.findUnique({
       where: { patientNumber: candidate },
       select: { id: true },
-    })
+    })) ||
+    (await existsOnDemoBase(async (base) =>
+      Boolean(
+        await base.patient.findUnique({
+          where: { patientNumber: candidate },
+          select: { id: true },
+        })
+      )
+    ))
   ) {
     nextNum += 1;
     candidate = `P-${String(nextNum).padStart(6, "0")}`;
@@ -77,7 +92,7 @@ export async function allocateNextPatientNumber(
  * Legacy global MR helper — prefer allocateNextDoctorMrNumber for new OPD registrations.
  */
 export async function generateNextMRNumber(): Promise<string> {
-  const patients = await prisma.patient.findMany({
+  const patients = await getPrismaBase().patient.findMany({
     where: { mrNumber: { startsWith: "MR-" } },
     select: { mrNumber: true },
     orderBy: { mrNumber: "desc" },
@@ -93,7 +108,7 @@ export async function generateNextMRNumber(): Promise<string> {
   let candidate = `MR-${String(nextNum).padStart(6, "0")}`;
 
   while (
-    await prisma.patient.findFirst({
+    await getPrismaBase().patient.findFirst({
       where: { mrNumber: candidate },
       select: { id: true },
     })

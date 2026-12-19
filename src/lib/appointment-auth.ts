@@ -3,6 +3,7 @@ import { jwtVerify } from "jose";
 import prisma from "./prisma";
 import { UserRole, UserStatus } from "@prisma/client";
 import { getJwtSecretKey } from "./jwt-secret";
+import { bindDemoSessionFromJwt } from "./demo-session";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "gias_auth_token";
 const SECRET_KEY = getJwtSecretKey();
@@ -48,7 +49,7 @@ async function authenticate(request: NextRequest): Promise<AppointmentAuthorized
     );
   }
 
-  let payload: { sub?: string; role?: string } | null = null;
+  let payload: { sub?: string; role?: string; isDemo?: boolean; demoSessionId?: string } | null = null;
   try {
     const { payload: p } = await jwtVerify(token, SECRET_KEY);
     payload = p as { sub?: string; role?: string };
@@ -65,6 +66,8 @@ async function authenticate(request: NextRequest): Promise<AppointmentAuthorized
       { status: 401 }
     );
   }
+
+  await bindDemoSessionFromJwt(payload);
 
   const user = await prisma.user.findUnique({
     where: { id: payload.sub },

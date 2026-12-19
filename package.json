@@ -5,10 +5,12 @@
   "scripts": {
     "postinstall": "prisma generate",
     "dev": "next dev",
+    "dev:demo": "tsx scripts/run-with-demo-db.ts npx next dev --port 3002",
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
     "seed": "tsx prisma/seed.ts",
+    "seed:demo": "tsx prisma/seed-demo.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:ensure": "tsx scripts/ensure-db-schema.ts",

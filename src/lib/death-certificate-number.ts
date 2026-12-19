@@ -1,4 +1,10 @@
-import prisma from "./prisma";
+import { getPrismaBase } from "./prisma";
+
+const prisma = {
+  get deathCertificate() {
+    return getPrismaBase().deathCertificate;
+  },
+};
 
 function extractDeathCertNumeric(numStr: string): number {
   const parts = numStr.split("-");

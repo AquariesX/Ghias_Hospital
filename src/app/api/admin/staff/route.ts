@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { createAuditLog } from "@/lib/audit";
 import { hashPassword } from "@/lib/password";
 import { UserRole, UserStatus } from "@prisma/client";
+import { forbidIfDemo } from "@/lib/demo-guard";
 
 const PAGE_SIZE = 10;
 
@@ -128,6 +129,10 @@ export async function POST(request: NextRequest) {
     }
 
     const shouldCreateUser = data.createPortalAccount && !!data.password?.trim();
+    if (shouldCreateUser) {
+      const blocked = forbidIfDemo("Creating staff login accounts");
+      if (blocked) return blocked;
+    }
 
     // If portal account is to be created, check user table email/username collisions
     if (shouldCreateUser) {

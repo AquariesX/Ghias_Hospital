@@ -4,6 +4,7 @@ import { requireDoctorAuth } from "@/lib/doctor-auth";
 import { generateNextPatientNumber } from "@/lib/patient-number";
 import { createAuditLog } from "@/lib/audit";
 import { Gender, BloodGroup, Prisma } from "@prisma/client";
+import { demoRejectsLikelyRealPii } from "@/lib/demo-guard";
 
 export async function GET(request: NextRequest) {
   try {
@@ -114,6 +115,16 @@ export async function POST(request: NextRequest) {
     if (errors.length > 0) {
       return NextResponse.json(
         { error: errors.join(". ") },
+        { status: 400 }
+      );
+    }
+
+    if (demoRejectsLikelyRealPii([body.cnic, body.phone])) {
+      return NextResponse.json(
+        {
+          error:
+            "Please use fictional demo details. Real CNIC numbers are not accepted in the demo environment.",
+        },
         { status: 400 }
       );
     }

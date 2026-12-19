@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { createAuditLog } from "@/lib/audit";
 import { hashPassword } from "@/lib/password";
 import { UserRole, UserStatus } from "@prisma/client";
+import { forbidIfDemo } from "@/lib/demo-guard";
 
 const updateStaffSchema = z.object({
   firstName: z.string().min(1).max(100).optional(),
@@ -109,6 +110,10 @@ export async function PUT(
     const isNurse = effectiveRole === "HEAD_NURSE" || effectiveRole === "STAFF_NURSE";
 
     const passwordToSet = parsed.data.password?.trim() || null;
+    if (passwordToSet) {
+      const blocked = forbidIfDemo("Password changes");
+      if (blocked) return blocked;
+    }
     const passwordHash = passwordToSet ? await hashPassword(passwordToSet) : null;
 
     const updated = await prisma.$transaction(async (tx) => {

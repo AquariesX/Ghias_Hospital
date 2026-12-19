@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { getPrismaBase } from "@/lib/prisma";
 import { karachiYearSuffix } from "@/lib/record-year";
+import { existsOnDemoBase, maxWithDemoBase } from "@/lib/demo-sequence";
 
 export type DoctorMrNowOptions = { now?: Date };
 
@@ -92,7 +93,10 @@ export async function peekNextDoctorMrNumber(
 ): Promise<string> {
   const now = options?.now ?? new Date();
   const yearSuffix = karachiYearSuffix(now);
-  const max = await maxSequenceForDoctorYear(prisma, doctorId, yearSuffix);
+  const isolatedMax = await maxSequenceForDoctorYear(prisma, doctorId, yearSuffix);
+  const max = await maxWithDemoBase(isolatedMax, () =>
+    maxSequenceForDoctorYear(getPrismaBase(), doctorId, yearSuffix)
+  );
   return formatDoctorMrNumber(max + 1, yearSuffix);
 }
 
@@ -115,17 +119,29 @@ export async function allocateNextDoctorMrNumber(
 
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
-  let next = (await maxSequenceForDoctorYear(tx, doctorId, yearSuffix)) + 1;
+  const isolatedMax = await maxSequenceForDoctorYear(tx, doctorId, yearSuffix);
+  let next =
+    (await maxWithDemoBase(isolatedMax, () =>
+      maxSequenceForDoctorYear(getPrismaBase(), doctorId, yearSuffix)
+    )) + 1;
   let candidate = formatDoctorMrNumber(next, yearSuffix);
 
   while (
-    await tx.patient.findFirst({
+    (await tx.patient.findFirst({
       where: {
         mrIssuingDoctorId: doctorId,
         mrNumber: candidate,
       },
       select: { id: true },
-    })
+    })) ||
+    (await existsOnDemoBase(async (base) =>
+      Boolean(
+        await base.patient.findFirst({
+          where: { mrIssuingDoctorId: doctorId, mrNumber: candidate },
+          select: { id: true },
+        })
+      )
+    ))
   ) {
     next += 1;
     candidate = formatDoctorMrNumber(next, yearSuffix);

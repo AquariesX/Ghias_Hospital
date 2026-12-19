@@ -21,6 +21,7 @@ import { ensureDefaultOpdDepartment } from "@/lib/department-defaults";
 import { isUuid } from "@/lib/id";
 import { isValidPakistaniMobile, PAKISTANI_PHONE_HINT } from "@/lib/phone";
 import { describePrismaWriteError } from "@/lib/prisma-errors";
+import { demoRejectsLikelyRealPii } from "@/lib/demo-guard";
 import {
   AppointmentType,
   AppointmentStatus,
@@ -371,6 +372,16 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parseResult.data;
+
+    if (demoRejectsLikelyRealPii([data.patientPhone])) {
+      return NextResponse.json(
+        {
+          error:
+            "Please use fictional demo contact details. Real CNIC or personal mobile numbers are not accepted in the demo environment.",
+        },
+        { status: 400 }
+      );
+    }
 
     if (data.patientPhone && !isValidPakistaniMobile(data.patientPhone)) {
       return NextResponse.json(

@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { generatePatientAndMRNumbers } from "@/lib/patient-number";
 import { allocateNextAdmissionNumber } from "@/lib/admission-number";
 import { Gender, BloodGroup, EmergencyPriority } from "@prisma/client";
+import { demoRejectsLikelyRealPii } from "@/lib/demo-guard";
 
 const emergencyTriageSchema = z.object({
   // Existing patient or new patient creation
@@ -137,6 +138,23 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parseResult.data;
+
+    if (
+      demoRejectsLikelyRealPii([
+        data.cnic,
+        data.phone,
+        data.emergencyContactPhone,
+      ])
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Please use fictional demo details. Real CNIC numbers are not accepted in the demo environment.",
+        },
+        { status: 400 }
+      );
+    }
+
     const performerName = `${user.firstName} ${user.lastName}`.trim();
     const priority = mapTriageLevelToPriority(data.triageLevel);
     const targetTime = data.targetTime || getDefaultTargetTime(data.triageLevel);

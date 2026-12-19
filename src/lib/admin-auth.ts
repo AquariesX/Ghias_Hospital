@@ -3,6 +3,7 @@ import { jwtVerify } from "jose";
 import prisma from "./prisma";
 import { UserRole, UserStatus } from "@prisma/client";
 import { getJwtSecretKey } from "./jwt-secret";
+import { bindDemoSessionFromJwt } from "./demo-session";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "gias_auth_token";
 const SECRET_KEY = getJwtSecretKey();
@@ -30,7 +31,7 @@ export async function requireAdmin(request: NextRequest): Promise<AdminUser> {
     throw NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let payload: { sub?: string; role?: string } | null = null;
+  let payload: { sub?: string; role?: string; isDemo?: boolean; demoSessionId?: string } | null = null;
   try {
     const { payload: p } = await jwtVerify(token, SECRET_KEY);
     payload = p as { sub?: string; role?: string };
@@ -41,6 +42,8 @@ export async function requireAdmin(request: NextRequest): Promise<AdminUser> {
   if (!payload?.sub) {
     throw NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  await bindDemoSessionFromJwt(payload);
 
   if (payload.role !== "ADMIN") {
     throw NextResponse.json(

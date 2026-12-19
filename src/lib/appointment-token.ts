@@ -1,4 +1,6 @@
 import type { Prisma } from "@prisma/client";
+import { getPrismaBase } from "./prisma";
+import { maxWithDemoBase } from "./demo-sequence";
 
 /**
  * Normalize a calendar day to a UTC date-only value matching Appointment.appointmentDate (@db.Date).
@@ -42,15 +44,27 @@ export async function allocateNextDoctorDailyToken(
 
   // IMPORTANT: exclude null tokens. Postgres ORDER BY DESC puts NULLs first,
   // which previously made investigation rows reset the sequence back to 1 → P2002.
+  const tokenWhere = {
+    doctorId,
+    appointmentDate,
+    tokenNumber: { not: null },
+  } as const;
+
   const latest = await tx.appointment.findFirst({
-    where: {
-      doctorId,
-      appointmentDate,
-      tokenNumber: { not: null },
-    },
+    where: tokenWhere,
     orderBy: { tokenNumber: "desc" },
     select: { tokenNumber: true },
   });
 
-  return (latest?.tokenNumber ?? 0) + 1;
+  const isolatedMax = latest?.tokenNumber ?? 0;
+  const max = await maxWithDemoBase(isolatedMax, async () => {
+    const globalLatest = await getPrismaBase().appointment.findFirst({
+      where: tokenWhere,
+      orderBy: { tokenNumber: "desc" },
+      select: { tokenNumber: true },
+    });
+    return globalLatest?.tokenNumber ?? 0;
+  });
+
+  return max + 1;
 }

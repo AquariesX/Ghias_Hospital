@@ -14,6 +14,12 @@ const RESET_PASSWORDS = process.env.SEED_RESET_PASSWORDS === "true";
 const SEED_DEMO_DATA = process.env.SEED_DEMO_DATA !== "false";
 
 async function main() {
+  if (process.env.APP_MODE === "demo") {
+    throw new Error(
+      "prisma/seed.ts refused: APP_MODE=demo. Use prisma/seed-demo.ts against the demo database."
+    );
+  }
+
   console.log("🌱 Seeding Ghias Hospital reference data...");
   console.log(
     `   SEED_RESET_PASSWORDS=${RESET_PASSWORDS}  SEED_DEMO_DATA=${SEED_DEMO_DATA}`

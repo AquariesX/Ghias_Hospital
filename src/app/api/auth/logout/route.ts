@@ -1,9 +1,27 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { COOKIE_NAME } from "@/lib/auth";
+import { COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import { isDemoMode } from "@/lib/app-mode";
+import { endDemoSessionById } from "@/lib/demo-session";
+import { cleanupExpiredDemoSessions } from "@/lib/demo-cleanup";
+
+async function clearDemoSession() {
+  if (!isDemoMode()) return;
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(COOKIE_NAME)?.value;
+    if (!token) return;
+    const payload = await verifySessionToken(token);
+    await endDemoSessionById(payload?.demoSessionId);
+    void cleanupExpiredDemoSessions().catch(() => undefined);
+  } catch {
+    // Cookie clearing still proceeds.
+  }
+}
 
 export async function POST() {
   try {
+    await clearDemoSession();
     const cookieStore = await cookies();
     cookieStore.delete(COOKIE_NAME);
 

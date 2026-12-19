@@ -2,12 +2,14 @@ import "dotenv/config";
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
+import { applyDemoIsolation } from "./demo-prisma";
 
 // Bump whenever Prisma models change so the hot-reload singleton is discarded.
-const SCHEMA_REVISION = "2026-12-07-v9-doctor-scoped-mr";
+const SCHEMA_REVISION = "2026-12-19-v11-demo-isolation";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  prismaBase: PrismaClient | undefined;
   pgPool: Pool | undefined;
   schemaRevision: string | undefined;
 };
@@ -35,10 +37,12 @@ function createPrismaClient(): PrismaClient {
   globalForPrisma.pgPool = pool;
 
   const adapter = new PrismaPg(pool);
-  return new PrismaClient({
+  const client = new PrismaClient({
     adapter,
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   });
+  globalForPrisma.prismaBase = client;
+  return applyDemoIsolation(client);
 }
 
 function clientHasCatalogDelegates(client: PrismaClient | undefined): boolean {
@@ -74,6 +78,7 @@ export function getPrisma(): PrismaClient {
   }
 
   discardPrismaClient();
+  globalForPrisma.prismaBase = undefined;
   const client = createPrismaClient();
 
   if (!clientHasCatalogDelegates(client)) {
@@ -89,6 +94,15 @@ export function getPrisma(): PrismaClient {
 }
 
 const prisma = getPrisma();
+
+/** Unextended client: full demo database view for sequences, uniqueness, and cleanup. */
+export function getPrismaBase(): PrismaClient {
+  getPrisma();
+  if (!globalForPrisma.prismaBase) {
+    throw new Error("Prisma base client is not initialized.");
+  }
+  return globalForPrisma.prismaBase;
+}
 
 export { prisma };
 export default prisma;

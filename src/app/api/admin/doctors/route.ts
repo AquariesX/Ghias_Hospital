@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createAuditLog } from "@/lib/audit";
 import { hashPassword } from "@/lib/password";
+import { forbidIfDemo } from "@/lib/demo-guard";
 
 const PAGE_SIZE = 10;
 
@@ -137,6 +138,8 @@ export async function POST(request: NextRequest) {
     // Handle User account creation if password provided
     let linkedUserId = data.userId || null;
     if (data.password) {
+      const blocked = forbidIfDemo("Creating staff login accounts");
+      if (blocked) return blocked;
       const passwordHash = await hashPassword(data.password);
       const existingUser = await prisma.user.findUnique({
         where: { email: data.email },

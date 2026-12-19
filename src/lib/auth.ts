@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import { UserRole, UserStatus } from "@prisma/client";
 import prisma from "./prisma";
 import { getJwtSecretKey } from "./jwt-secret";
+import { enterDemoSession } from "./demo-context";
+import { DEMO_SESSION_HOURS, isDemoMode } from "./app-mode";
 
 export const COOKIE_NAME = process.env.COOKIE_NAME || "gias_auth_token";
 const SECRET_KEY = getJwtSecretKey();
@@ -15,6 +17,8 @@ export interface AuthSessionPayload {
   firstName: string;
   lastName: string;
   permissions: string[];
+  isDemo?: boolean;
+  demoSessionId?: string;
 }
 
 export interface SafeUser {
@@ -33,11 +37,14 @@ export interface SafeUser {
 /**
  * Generates a signed JWT session token with a 24-hour expiration.
  */
-export async function createSessionToken(payload: AuthSessionPayload): Promise<string> {
+export async function createSessionToken(
+  payload: AuthSessionPayload,
+  expiresIn: string = "24h"
+): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("24h")
+    .setExpirationTime(expiresIn)
     .sign(SECRET_KEY);
 }
 
@@ -63,7 +70,7 @@ export const authCookieOptions = {
   secure: process.env.NODE_ENV === "production",
   sameSite: "lax" as const,
   path: "/",
-  maxAge: 60 * 60 * 24, // 24 hours in seconds
+  maxAge: isDemoMode() ? 60 * 60 * DEMO_SESSION_HOURS : 60 * 60 * 24,
 };
 
 /**
@@ -82,6 +89,24 @@ export async function getCurrentUser(): Promise<SafeUser | null> {
     const payload = await verifySessionToken(token);
     if (!payload?.sub) {
       return null;
+    }
+
+    if (isDemoMode()) {
+      if (!payload.isDemo || !payload.demoSessionId) {
+        return null;
+      }
+      const session = await prisma.demoSession.findUnique({
+        where: { id: payload.demoSessionId },
+      });
+      if (
+        !session ||
+        session.endedAt ||
+        session.expiresAt.getTime() <= Date.now() ||
+        session.userId !== payload.sub
+      ) {
+        return null;
+      }
+      enterDemoSession(session.id);
     }
 
     const user = await prisma.user.findUnique({

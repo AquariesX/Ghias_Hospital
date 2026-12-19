@@ -381,6 +381,32 @@ npx tsx scripts/smoke-doctor-mr.ts
 | `NODE_ENV` | No | `development` | Deployment environment (`development` or `production`). |
 | `SEED_RESET_PASSWORDS` | No | `false` | When `true`, seed reapplies default passwords. Leave unset/false so customized passwords are preserved. |
 | `SEED_DEMO_DATA` | No | `true` | When not `false`, seed may create a demo doctor on an empty doctor table. |
+| `APP_MODE` | No | `production` | Set to `demo` only on the separate public demo deployment. |
+| `DEMO_JWT_SECRET` | Demo only | — | Independent JWT secret for demo sessions. Never reuse the production `JWT_SECRET`. |
+| `DEMO_CLEANUP_SECRET` / `CRON_SECRET` | Demo only | — | Protects `/api/demo/cleanup`. |
+| `DEMO_SEED_CONFIRM` | Demo seed | — | Must be `yes` to run `prisma/seed-demo.ts`. |
+
+### Public demo deployment
+
+The same repository can run as a second Vercel project with `APP_MODE=demo`, a separate PostgreSQL database, and `DEMO_JWT_SECRET`. Proposed hostname: `ghias-demo.devnepto.com`.
+
+```bash
+# On the demo database only — never against the hospital production URL
+npx prisma generate
+npx prisma db push
+# set APP_MODE=demo and DEMO_SEED_CONFIRM=yes
+npm run seed:demo
+```
+
+Demo visitors use **Login as Guest** on `/login`, then choose Administrator, Doctor, Nurse, or Front Desk Staff. Production login is unchanged when `APP_MODE` is unset or `production`.
+
+Local demo:
+
+```bash
+npm run dev:demo
+```
+
+This uses the separate `gias_hospital_demo` database and never opens guest access on the hospital production database.
 
 ---
 

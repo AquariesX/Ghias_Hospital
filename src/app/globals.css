@@ -180,3 +180,35 @@ select option {
     print-color-adjust: exact !important;
   }
 }
+
+/* Demo watermark on generated receipts and printable medical documents */
+html[data-demo="true"] [data-print-document] {
+  position: relative;
+}
+
+html[data-demo="true"] [data-print-document]::after {
+  content: "DEMO";
+  position: absolute;
+  inset: 38% 0 auto 0;
+  text-align: center;
+  font-size: 56px;
+  font-weight: 800;
+  letter-spacing: 0.4em;
+  color: rgba(15, 23, 42, 0.12);
+  pointer-events: none;
+  z-index: 40;
+  transform: rotate(-22deg);
+}
+
+@media print {
+  html[data-demo="true"] [data-print-document] {
+    position: relative !important;
+  }
+
+  html[data-demo="true"] [data-print-document]::after {
+    content: "DEMO — FICTIONAL RECORD";
+    font-size: 28px;
+    letter-spacing: 0.18em;
+    color: rgba(15, 23, 42, 0.16);
+  }
+}

@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
-import prisma from "./prisma";
+import prisma, { getPrismaBase } from "./prisma";
 import { karachiCalendarYear } from "@/lib/record-year";
+import { existsOnDemoBase, maxWithDemoBase } from "./demo-sequence";
 
 /**
  * Parses the numeric part of an appointment number (e.g. "APT-2026-000001" -> 1).
@@ -36,7 +37,10 @@ export async function generateNextAppointmentNumber(
 ): Promise<string> {
   const year = karachiCalendarYear(options?.now ?? new Date());
   const yearPrefix = `APT-${year}-`;
-  const maxNum = await maxAppointmentSeqForYear(prisma, yearPrefix);
+  const isolatedMax = await maxAppointmentSeqForYear(prisma, yearPrefix);
+  const maxNum = await maxWithDemoBase(isolatedMax, () =>
+    maxAppointmentSeqForYear(getPrismaBase(), yearPrefix)
+  );
   return `${yearPrefix}${String(maxNum + 1).padStart(6, "0")}`;
 }
 
@@ -54,14 +58,26 @@ export async function allocateNextAppointmentNumber(
 
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
-  let nextNum = (await maxAppointmentSeqForYear(tx, yearPrefix)) + 1;
+  const isolatedMax = await maxAppointmentSeqForYear(tx, yearPrefix);
+  let nextNum =
+    (await maxWithDemoBase(isolatedMax, () =>
+      maxAppointmentSeqForYear(getPrismaBase(), yearPrefix)
+    )) + 1;
   let candidate = `${yearPrefix}${String(nextNum).padStart(6, "0")}`;
 
   while (
-    await tx.appointment.findUnique({
+    (await tx.appointment.findUnique({
       where: { appointmentNumber: candidate },
       select: { id: true },
-    })
+    })) ||
+    (await existsOnDemoBase(async (base) =>
+      Boolean(
+        await base.appointment.findUnique({
+          where: { appointmentNumber: candidate },
+          select: { id: true },
+        })
+      )
+    ))
   ) {
     nextNum += 1;
     candidate = `${yearPrefix}${String(nextNum).padStart(6, "0")}`;

@@ -3,6 +3,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requirePatientAccess, requirePatientManage } from "@/lib/patient-auth";
 import { createAuditLog } from "@/lib/audit";
+import { demoRejectsLikelyRealPii } from "@/lib/demo-guard";
 import { Gender, BloodGroup, PatientStatus } from "@prisma/client";
 
 const updatePatientSchema = z.object({
@@ -119,6 +120,23 @@ export async function PUT(
     }
 
     const val = result.data;
+
+    if (
+      demoRejectsLikelyRealPii([
+        val.cnic,
+        val.phone,
+        val.landline,
+        val.emergencyContactPhone,
+      ])
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Please use fictional demo details. Real CNIC numbers are not accepted in the demo environment.",
+        },
+        { status: 400 }
+      );
+    }
 
     // CNIC uniqueness check excluding current patient
     const cleanCnic = val.cnic?.trim() || null;

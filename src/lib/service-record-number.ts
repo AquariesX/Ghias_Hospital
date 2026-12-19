@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { getPrismaBase } from "@/lib/prisma";
 import { karachiYearSuffix } from "@/lib/record-year";
+import { existsOnDemoBase, maxWithDemoBase } from "@/lib/demo-sequence";
 
 export type ServiceRecordCategory =
   | "OPD"
@@ -147,7 +148,10 @@ export async function peekNextServiceRecordNumber(
   const normalized = normalizeServiceRecordCategory(category);
   const prefix = serviceRecordPrefix(normalized);
   const yearSuffix = karachiYearSuffix(now);
-  const max = await maxSequenceForPrefixYear(prisma, prefix, yearSuffix);
+  const isolatedMax = await maxSequenceForPrefixYear(prisma, prefix, yearSuffix);
+  const max = await maxWithDemoBase(isolatedMax, () =>
+    maxSequenceForPrefixYear(getPrismaBase(), prefix, yearSuffix)
+  );
   return formatServiceRecordNumber(prefix, max + 1, yearSuffix);
 }
 
@@ -173,14 +177,26 @@ export async function allocateNextServiceRecordNumber(
 
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
-  let next = (await maxSequenceForPrefixYear(tx, prefix, yearSuffix)) + 1;
+  const isolatedMax = await maxSequenceForPrefixYear(tx, prefix, yearSuffix);
+  let next =
+    (await maxWithDemoBase(isolatedMax, () =>
+      maxSequenceForPrefixYear(getPrismaBase(), prefix, yearSuffix)
+    )) + 1;
   let candidate = formatServiceRecordNumber(prefix, next, yearSuffix);
 
   while (
-    await tx.appointment.findFirst({
+    (await tx.appointment.findFirst({
       where: { serviceRecordNumber: candidate },
       select: { id: true },
-    })
+    })) ||
+    (await existsOnDemoBase(async (base) =>
+      Boolean(
+        await base.appointment.findFirst({
+          where: { serviceRecordNumber: candidate },
+          select: { id: true },
+        })
+      )
+    ))
   ) {
     next += 1;
     candidate = formatServiceRecordNumber(prefix, next, yearSuffix);

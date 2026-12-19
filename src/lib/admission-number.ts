@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
-import prisma from "./prisma";
+import prisma, { getPrismaBase } from "./prisma";
+import { existsOnDemoBase, maxWithDemoBase } from "./demo-sequence";
 import {
   decodeRecordNumberParam,
   karachiYearSuffix,
@@ -82,7 +83,10 @@ export async function peekNextAdmissionNumber(
 ): Promise<string> {
   const now = options?.now ?? new Date();
   const yearSuffix = karachiYearSuffix(now);
-  const max = await maxIpdSequenceForYear(prisma, yearSuffix);
+  const isolatedMax = await maxIpdSequenceForYear(prisma, yearSuffix);
+  const max = await maxWithDemoBase(isolatedMax, () =>
+    maxIpdSequenceForYear(getPrismaBase(), yearSuffix)
+  );
   return formatAdmissionNumber(max + 1, yearSuffix);
 }
 
@@ -104,14 +108,26 @@ export async function allocateNextAdmissionNumber(
 
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
-  let next = (await maxIpdSequenceForYear(tx, yearSuffix)) + 1;
+  const isolatedMax = await maxIpdSequenceForYear(tx, yearSuffix);
+  let next =
+    (await maxWithDemoBase(isolatedMax, () =>
+      maxIpdSequenceForYear(getPrismaBase(), yearSuffix)
+    )) + 1;
   let candidate = formatAdmissionNumber(next, yearSuffix);
 
   while (
-    await tx.admission.findFirst({
+    (await tx.admission.findFirst({
       where: { admissionNumber: candidate },
       select: { id: true },
-    })
+    })) ||
+    (await existsOnDemoBase(async (base) =>
+      Boolean(
+        await base.admission.findFirst({
+          where: { admissionNumber: candidate },
+          select: { id: true },
+        })
+      )
+    ))
   ) {
     next += 1;
     candidate = formatAdmissionNumber(next, yearSuffix);

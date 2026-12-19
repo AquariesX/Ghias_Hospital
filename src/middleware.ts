@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 import { getJwtSecretKey } from "@/lib/jwt-secret";
+import { isDemoMode } from "@/lib/app-mode";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "gias_auth_token";
 const SECRET_KEY = getJwtSecretKey();
@@ -9,12 +10,21 @@ interface DecodedToken {
   sub: string;
   role: string;
   email: string;
+  isDemo?: boolean;
+  demoSessionId?: string;
 }
 
 async function verifyToken(token: string): Promise<DecodedToken | null> {
   try {
     const { payload } = await jwtVerify(token, SECRET_KEY);
-    return payload as unknown as DecodedToken;
+    const decoded = payload as unknown as DecodedToken;
+    if (isDemoMode() && (!decoded.isDemo || !decoded.demoSessionId)) {
+      return null;
+    }
+    if (!isDemoMode() && decoded.isDemo) {
+      return null;
+    }
+    return decoded;
   } catch {
     return null;
   }

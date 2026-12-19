@@ -1,4 +1,10 @@
-import prisma from "./prisma";
+import { getPrismaBase } from "./prisma";
+
+const prisma = {
+  get prescription() {
+    return getPrismaBase().prescription;
+  },
+};
 
 /**
  * Extracts the numeric sequence from a prescription number (e.g. "RX-2026-000001" -> 1).

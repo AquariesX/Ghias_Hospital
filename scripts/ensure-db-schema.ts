@@ -364,6 +364,76 @@ async function main() {
     console.log('  ✓ Appointment."doctorId" already nullable or skipped');
   }
 
+  if (!(await tableExists("DemoEnvironmentMarker"))) {
+    console.log("  + Creating DemoEnvironmentMarker");
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE "DemoEnvironmentMarker" (
+        "id" TEXT NOT NULL,
+        "identity" TEXT NOT NULL,
+        "seededAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL,
+        CONSTRAINT "DemoEnvironmentMarker_pkey" PRIMARY KEY ("id")
+      )
+    `);
+  } else {
+    console.log('  ✓ DemoEnvironmentMarker');
+  }
+
+  if (!(await tableExists("DemoSession"))) {
+    console.log("  + Creating DemoSession");
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE "DemoSession" (
+        "id" TEXT NOT NULL,
+        "role" "UserRole" NOT NULL,
+        "userId" TEXT NOT NULL,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "expiresAt" TIMESTAMP(3) NOT NULL,
+        "endedAt" TIMESTAMP(3),
+        "ipHash" TEXT,
+        CONSTRAINT "DemoSession_pkey" PRIMARY KEY ("id")
+      )
+    `);
+    await prisma.$executeRawUnsafe(
+      `CREATE INDEX "DemoSession_expiresAt_idx" ON "DemoSession"("expiresAt")`
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE INDEX "DemoSession_userId_idx" ON "DemoSession"("userId")`
+    );
+  } else {
+    console.log('  ✓ DemoSession');
+  }
+
+  if (!(await tableExists("DemoOwnedRecord"))) {
+    console.log("  + Creating DemoOwnedRecord");
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE "DemoOwnedRecord" (
+        "id" TEXT NOT NULL,
+        "demoSessionId" TEXT NOT NULL,
+        "entityType" TEXT NOT NULL,
+        "entityId" TEXT NOT NULL,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "DemoOwnedRecord_pkey" PRIMARY KEY ("id")
+      )
+    `);
+    await prisma.$executeRawUnsafe(
+      `CREATE UNIQUE INDEX "DemoOwnedRecord_entityType_entityId_key" ON "DemoOwnedRecord"("entityType", "entityId")`
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE INDEX "DemoOwnedRecord_demoSessionId_idx" ON "DemoOwnedRecord"("demoSessionId")`
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE INDEX "DemoOwnedRecord_entityType_idx" ON "DemoOwnedRecord"("entityType")`
+    );
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "DemoOwnedRecord"
+      ADD CONSTRAINT "DemoOwnedRecord_demoSessionId_fkey"
+      FOREIGN KEY ("demoSessionId") REFERENCES "DemoSession"("id")
+      ON DELETE CASCADE ON UPDATE CASCADE
+    `);
+  } else {
+    console.log('  ✓ DemoOwnedRecord');
+  }
+
   console.log("✅ Schema ensure complete. Existing data preserved.");
   console.log("Next: npx prisma generate && npm run seed");
 }

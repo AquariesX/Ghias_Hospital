@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createAuditLog } from "@/lib/audit";
 import { hashPassword } from "@/lib/password";
+import { forbidIfDemo } from "@/lib/demo-guard";
 
 const updateDoctorSchema = z.object({
   firstName: z.string().min(1).max(100).optional(),
@@ -95,6 +96,8 @@ export async function PUT(
     // Handle password update/setting
     let linkedUserId = existing.userId;
     if (parsed.data.password && parsed.data.password.trim().length >= 6) {
+      const blocked = forbidIfDemo("Password changes");
+      if (blocked) return blocked;
       const passwordHash = await hashPassword(parsed.data.password.trim());
       const targetEmail = parsed.data.email || existing.email;
 

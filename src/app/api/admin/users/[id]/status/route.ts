@@ -3,6 +3,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createAuditLog } from "@/lib/audit";
+import { forbidIfDemo } from "@/lib/demo-guard";
 
 const statusSchema = z.object({
   status: z.enum(["ACTIVE", "SUSPENDED", "INACTIVE"]),
@@ -13,6 +14,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const blocked = forbidIfDemo("User account management");
+    if (blocked) return blocked;
+
     const admin = await requireAdmin(request);
     const { id } = await params;
 

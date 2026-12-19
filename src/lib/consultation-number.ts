@@ -1,4 +1,10 @@
-import prisma from "./prisma";
+import { getPrismaBase } from "./prisma";
+
+const prisma = {
+  get consultation() {
+    return getPrismaBase().consultation;
+  },
+};
 
 /**
  * Extracts the numeric sequence from a consultation number (e.g. "CNS-2026-000001" -> 1).
